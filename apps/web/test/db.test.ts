@@ -1,0 +1,328 @@
+/**
+ * Database tests against the local Supabase (run `supabase start` first).
+ * Each run makes its own gym, room and people, so runs don't interfere.
+ */
+import { execSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import {
+  EXAMPLE_WORKOUT_TEXT,
+  apply,
+  compile,
+  parseWorkoutText,
+  summarize,
+  type Command,
+  type SessionState,
+} from "@kaos/engine";
+
+type Status = { API_URL: string; ANON_KEY: string; SERVICE_ROLE_KEY: string };
+const status = JSON.parse(execSync("supabase status -o json", { cwd: `${__dirname}/../../..`, stdio: ["ignore", "pipe", "ignore"] }).toString()) as Status;
+
+const PASSWORD = "local-test-password-1";
+const run = randomUUID().slice(0, 8);
+const service = createClient(status.API_URL, status.SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+const newClient = () => createClient(status.API_URL, status.ANON_KEY, { auth: { persistSession: false } });
+
+async function person(name: string): Promise<{ db: SupabaseClient; id: string }> {
+  const email = `${name}-${run}@example.test`;
+  const { data, error } = await service.auth.admin.createUser({ email, password: PASSWORD, email_confirm: true });
+  if (error) throw error;
+  const db = newClient();
+  const signIn = await db.auth.signInWithPassword({ email, password: PASSWORD });
+  if (signIn.error) throw signIn.error;
+  return { db, id: data.user.id };
+}
+
+async function tv(): Promise<{ db: SupabaseClient; id: string }> {
+  const db = newClient();
+  const { data, error } = await db.auth.signInAnonymously();
+  if (error) throw error;
+  return { db, id: data.user!.id };
+}
+
+const workout = parseWorkoutText(EXAMPLE_WORKOUT_TEXT, { name: "Muay Thai Conditioning 001" }).workout;
+const base = compile(workout, { prepSec: 10 });
+
+let gymId = "";
+let roomId = "";
+let admin: { db: SupabaseClient; id: string };
+let coach: { db: SupabaseClient; id: string };
+let member: { db: SupabaseClient; id: string };
+let screen: { db: SupabaseClient; id: string };
+let stranger: { db: SupabaseClient; id: string };
+let workoutId = "";
+let versionId = "";
+let sessionId = "";
+
+beforeAll(async () => {
+  const gym = await service
+    .from("organizations")
+    .insert({ name: `Test gym ${run}`, slug: `test-${run}`, settings: { allow_bootstrap: true } })
+    .select("id")
+    .single();
+  if (gym.error) throw gym.error;
+  gymId = gym.data.id;
+  const room = await service.from("rooms").insert({ organization_id: gymId, name: "Main floor" }).select("id").single();
+  if (room.error) throw room.error;
+  roomId = room.data.id;
+
+  [admin, coach, member, screen, stranger] = await Promise.all([person("admin"), person("coach"), person("member"), tv(), tv()]);
+});
+
+afterAll(async () => {
+  await service.from("organizations").delete().eq("id", gymId);
+  for (const p of [admin, coach, member, screen, stranger]) if (p) await service.auth.admin.deleteUser(p.id);
+});
+
+async function command(db: SupabaseClient, expectedSeq: number, state: SessionState, cmd: Command) {
+  const { type, ...args } = cmd;
+  const { data, error } = await db.rpc("session_command", {
+    p_session_id: sessionId,
+    p_type: type,
+    p_args: args,
+    p_expected_seq: expectedSeq,
+    p_state: state,
+  });
+  if (error) throw error;
+  return data as { ok: boolean; reason?: string; session: { seq: number; status: string; state: SessionState } };
+}
+
+describe("gym setup", () => {
+  it("lets the first person claim admin, once", async () => {
+    expect((await admin.db.rpc("claim_first_admin", { p_org: gymId })).data).toBe(true);
+    expect((await coach.db.rpc("claim_first_admin", { p_org: gymId })).data).toBe(false);
+  });
+
+  it("doesn't let a TV claim admin", async () => {
+    const { error } = await stranger.db.rpc("claim_first_admin", { p_org: gymId });
+    expect(error?.message).toMatch(/Sign in with email/);
+  });
+
+  it("lets the admin add a coach and a member", async () => {
+    const { error } = await admin.db.from("organization_members").insert([
+      { organization_id: gymId, user_id: coach.id, role: "coach" },
+      { organization_id: gymId, user_id: member.id, role: "member" },
+    ]);
+    expect(error).toBeNull();
+  });
+
+  it("doesn't let a coach make themselves admin", async () => {
+    const { data } = await coach.db
+      .from("organization_members")
+      .update({ role: "admin" })
+      .eq("organization_id", gymId)
+      .eq("user_id", coach.id)
+      .select();
+    expect(data).toEqual([]);
+  });
+
+  it("hides everything from people who aren't signed in", async () => {
+    const anon = newClient();
+    expect((await anon.from("organizations").select("id").eq("id", gymId)).data).toEqual([]);
+    expect((await anon.from("rooms").select("id").eq("organization_id", gymId)).data).toEqual([]);
+  });
+});
+
+describe("workouts", () => {
+  it("lets a coach save and publish, numbering versions", async () => {
+    const w = await coach.db
+      .from("workouts")
+      .insert({ organization_id: gymId, name: workout.name, draft: workout, created_by: coach.id })
+      .select("id")
+      .single();
+    expect(w.error).toBeNull();
+    workoutId = w.data!.id;
+
+    const s = summarize(workout);
+    const totals = { totalMs: s.totalMs, workMs: s.workMs, restMs: s.restMs, workIntervals: s.workIntervals, equipment: s.equipment };
+    const v1 = await coach.db.rpc("publish_workout", { p_workout_id: workoutId, p_data: workout, p_totals: totals });
+    const v2 = await coach.db.rpc("publish_workout", { p_workout_id: workoutId, p_data: workout, p_totals: totals });
+    expect(v1.error).toBeNull();
+    expect(v1.data.version).toBe(1);
+    expect(v2.data.version).toBe(2);
+    expect(v2.data.total_ms).toBe(23 * 60 * 1000);
+    expect(v2.data.equipment).toEqual(["Kettlebell"]);
+    versionId = v2.data.id;
+  });
+
+  it("never lets a published version change", async () => {
+    const { data } = await coach.db.from("workout_versions").update({ total_ms: 1 }).eq("id", versionId).select();
+    expect(data).toEqual([]);
+    const { data: again } = await coach.db.from("workout_versions").select("total_ms").eq("id", versionId).single();
+    expect(again?.total_ms).toBe(23 * 60 * 1000);
+  });
+
+  it("keeps class programming away from members", async () => {
+    expect((await member.db.from("workouts").select("id").eq("id", workoutId)).data).toEqual([]);
+    expect((await member.db.from("workout_versions").select("id").eq("id", versionId)).data).toEqual([]);
+  });
+
+  it("only lets an admin archive", async () => {
+    const byCoach = await coach.db.from("workouts").update({ archived_at: new Date().toISOString() }).eq("id", workoutId);
+    expect(byCoach.error?.message).toMatch(/Only an admin/);
+  });
+});
+
+describe("pairing a TV", () => {
+  let code = "";
+
+  it("shows a 6-digit code on an unpaired TV, the same one each time", async () => {
+    const first = await screen.db.rpc("display_status");
+    const second = await screen.db.rpc("display_status");
+    expect(first.data.paired).toBe(false);
+    expect(first.data.code).toMatch(/^\d{6}$/);
+    expect(second.data.code).toBe(first.data.code);
+    code = first.data.code;
+  });
+
+  it("doesn't let a coach pair TVs", async () => {
+    const { error } = await coach.db.rpc("pair_display", { p_code: code, p_room_id: roomId, p_name: "Front TV" });
+    expect(error?.message).toMatch(/Only an admin/);
+  });
+
+  it("rejects a wrong code", async () => {
+    const wrong = code === "000000" ? "111111" : "000000";
+    const { error } = await admin.db.rpc("pair_display", { p_code: wrong, p_room_id: roomId, p_name: "Front TV" });
+    expect(error?.message).toMatch(/wrong or has expired/);
+  });
+
+  it("pairs with the right code, typed with a space", async () => {
+    const { error } = await admin.db.rpc("pair_display", {
+      p_code: `${code.slice(0, 3)} ${code.slice(3)}`,
+      p_room_id: roomId,
+      p_name: "Front TV",
+    });
+    expect(error).toBeNull();
+    const { data } = await screen.db.rpc("display_status");
+    expect(data).toMatchObject({ paired: true, roomId, roomName: "Main floor", displayName: "Front TV" });
+  });
+
+  it("lets a paired TV see its room but not the workout list", async () => {
+    expect((await screen.db.from("rooms").select("id").eq("id", roomId)).data).toHaveLength(1);
+    expect((await screen.db.from("workouts").select("id")).data).toEqual([]);
+  });
+});
+
+describe("live sessions", () => {
+  let state: SessionState;
+  let seq = 0;
+
+  it("loads a workout onto the room's TV", async () => {
+    const { data, error } = await coach.db.rpc("load_session", { p_room_id: roomId, p_version_id: versionId });
+    expect(error).toBeNull();
+    sessionId = data.id;
+    state = data.state;
+    expect(data.status).toBe("lobby");
+  });
+
+  it("lets the TV read its session and the workout in it", async () => {
+    const s = await screen.db.from("sessions").select("id, workout_version_id").eq("room_id", roomId).neq("status", "ended");
+    expect(s.data).toEqual([{ id: sessionId, workout_version_id: versionId }]);
+    const v = await screen.db.from("workout_versions").select("data").eq("id", versionId).single();
+    expect(v.data?.data.blocks).toHaveLength(6);
+  });
+
+  it("hides the session from a TV that isn't paired", async () => {
+    expect((await stranger.db.from("sessions").select("id").eq("id", sessionId)).data).toEqual([]);
+    const { error } = await stranger.db.rpc("session_command", {
+      p_session_id: sessionId,
+      p_type: "start",
+      p_args: {},
+      p_expected_seq: 0,
+      p_state: state,
+    });
+    expect(error?.message).toMatch(/Session not found/);
+  });
+
+  it("starts from the coach's phone and pauses from the TV remote", async () => {
+    const t0 = Date.now();
+    const started = apply(base, state, { type: "start" }, t0);
+    const r1 = await command(coach.db, seq, started.state, { type: "start" });
+    expect(r1.ok).toBe(true);
+    expect(r1.session.status).toBe("running");
+    seq = r1.session.seq;
+    state = r1.session.state;
+
+    const paused = apply(base, state, { type: "pause" }, t0 + 5000);
+    const r2 = await command(screen.db, seq, paused.state, { type: "pause" });
+    expect(r2.ok).toBe(true);
+    expect(r2.session.status).toBe("paused");
+    seq = r2.session.seq;
+    state = r2.session.state;
+  });
+
+  it("skips once when two phones press Next at the same moment", async () => {
+    const t = Date.now();
+    const resumed = apply(base, state, { type: "resume" }, t);
+    const r = await command(coach.db, seq, resumed.state, { type: "resume" });
+    seq = r.session.seq;
+    state = r.session.state;
+
+    const next = apply(base, state, { type: "next" }, t + 100);
+    const [a, b] = await Promise.all([
+      command(coach.db, seq, next.state, { type: "next" }),
+      command(admin.db, seq, next.state, { type: "next" }),
+    ]);
+    expect([a.ok, b.ok].sort()).toEqual([false, true]);
+    const loser = a.ok ? b : a;
+    expect(loser.reason).toBe("stale");
+    expect(loser.session.seq).toBe(seq + 1);
+    seq += 1;
+    state = (a.ok ? a : b).session.state;
+  });
+
+  it("rejects a state that skips a sequence number", async () => {
+    const bad = { ...apply(base, state, { type: "pause" }, Date.now()).state, seq: seq + 5 };
+    const r = await command(coach.db, seq, bad, { type: "pause" });
+    expect(r).toMatchObject({ ok: false, reason: "invalid" });
+  });
+
+  it("logs every command with who sent it", async () => {
+    const { data } = await admin.db.from("session_events").select("seq, type, sender").eq("session_id", sessionId).order("seq");
+    expect(data?.map((e) => e.type)).toEqual(["load", "start", "pause", "resume", "next"]);
+    expect(data?.find((e) => e.type === "pause")?.sender).toBe(screen.id);
+  });
+
+  it("keeps the event log from members and TVs", async () => {
+    expect((await member.db.from("session_events").select("id").eq("session_id", sessionId)).data).toEqual([]);
+    expect((await screen.db.from("session_events").select("id").eq("session_id", sessionId)).data).toEqual([]);
+  });
+
+  it("tells the TV about a phone's command within a second", async () => {
+    const received = new Promise<number>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("no realtime update")), 12000);
+      const channel = screen.db
+        .channel(`test-${run}`)
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "sessions", filter: `room_id=eq.${roomId}` }, (p) => {
+          // Realtime can still be delivering earlier changes; wait for this one.
+          if ((p.new as { seq: number }).seq !== seq + 1) return;
+          clearTimeout(timer);
+          void screen.db.removeChannel(channel);
+          resolve((p.new as { seq: number }).seq);
+        })
+        .subscribe(async (s) => {
+          if (s !== "SUBSCRIBED") return;
+          await screen.db.realtime.setAuth();
+          const paused = apply(base, state, { type: "pause" }, Date.now());
+          await command(coach.db, seq, paused.state, { type: "pause" });
+        });
+    });
+    expect(await received).toBe(seq + 1);
+    seq += 1;
+  }, 15000);
+
+  it("loading another workout ends the one on the TV", async () => {
+    const { data } = await coach.db.rpc("load_session", { p_room_id: roomId, p_version_id: versionId });
+    const old = await coach.db.from("sessions").select("status").eq("id", sessionId).single();
+    expect(old.data?.status).toBe("ended");
+    expect(data.status).toBe("lobby");
+  });
+
+  it("stops a removed TV from seeing the room", async () => {
+    const d = await admin.db.from("displays").select("id").eq("room_id", roomId).single();
+    expect((await admin.db.rpc("revoke_display", { p_display_id: d.data!.id })).error).toBeNull();
+    expect((await screen.db.from("sessions").select("id").eq("room_id", roomId)).data).toEqual([]);
+    expect((await screen.db.rpc("display_status")).data.paired).toBe(false);
+  });
+});

@@ -4,23 +4,23 @@ export default function Home() {
   return (
     <main className="page">
       <p className="brand">KAOSMT</p>
-      <h1>Training app: week 1 build</h1>
-      <p className="muted">
-        The timer engine, paste import and the gym TV screen. Workouts are kept in this browser until Supabase
-        is connected.
-      </p>
+      <h1>Training app</h1>
       <ul className="links">
         <li>
-          <Link href="/tv">TV screen</Link>
-          <span className="muted"> runs the saved workout (your 23-minute example by default)</span>
+          <Link href="/coach">Coach</Link>
+          <span className="muted"> sign in, save workouts, pair TVs and put a workout on a room’s TV</span>
         </li>
         <li>
-          <Link href="/tv?speed=10">TV screen at 10× speed</Link>
-          <span className="muted"> to check transitions and sounds quickly</span>
+          <Link href="/tv">TV screen</Link>
+          <span className="muted"> open this on the gym TV; it shows a pairing code the first time</span>
         </li>
         <li>
           <Link href="/paste">Paste a workout</Link>
-          <span className="muted"> and send it to the TV</span>
+          <span className="muted"> as text or JSON</span>
+        </li>
+        <li>
+          <Link href="/tv/local?speed=10">Offline TV at 10× speed</Link>
+          <span className="muted"> runs the workout saved in this browser, no network needed</span>
         </li>
       </ul>
     </main>

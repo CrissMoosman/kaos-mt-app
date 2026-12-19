@@ -1,521 +1,282 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  apply,
-  compile,
-  cueSchedule,
-  cuesBetween,
-  effectiveTimeline,
-  elapsedMs,
-  formatClock,
-  newSession,
-  position,
-  summarize,
-  type Block,
-  type Command,
-  type Position,
-  type Segment,
-  type SessionState,
-  type Timeline,
-  type Workout,
-  type WorkoutSummary,
-} from "@kaos/engine";
-import { armAudio, isAudioArmed, playCue } from "@/lib/audio";
-import { clearSession, loadSession, loadWorkout, saveSession } from "@/lib/storage";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Command, SessionState, Workout } from "@kaos/engine";
+import type { RealtimeChannel } from "@supabase/supabase-js";
+import { TvPlayer } from "@/components/tv/TvPlayer";
+import { TopBar } from "@/components/tv/views";
+import { armAudio, isAudioArmed } from "@/lib/audio";
+import { hasSupabase, supabase } from "@/lib/supabase";
+import { syncServerClock } from "@/lib/serverClock";
+import { errorText, sendCommand, type SessionRow } from "@/lib/db";
 
-const PREP_SEC = 10;
-/** Re-render the screen at most this often; cues are still checked every frame. */
-const RENDER_EVERY_MS = 100;
-/** "Back" must be pressed twice within this window to end a workout. */
-const END_CONFIRM_MS = 3000;
+type Status =
+  | { kind: "connecting" }
+  | { kind: "offline"; message: string }
+  | { kind: "unpaired"; code: string }
+  | { kind: "paired"; roomId: string; roomName: string; displayName: string };
 
-// LG Magic Remote and keyboard key codes.
-const K = { ok: 13, space: 32, left: 37, up: 38, right: 39, down: 40, back: 461, backspace: 8, escape: 27, m: 77 };
-
-const JUMPS = new Set<Command["type"]>(["next", "previous", "restartBlock"]);
-
-export default function TvPage() {
-  const [workout, setWorkout] = useState<Workout | null>(null);
-  const [session, setSession] = useState<SessionState>(newSession);
-  const [now, setNow] = useState(0);
-  const [soundOn, setSoundOn] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [speed, setSpeed] = useState(1);
-
-  const clock = useRef<() => number>(() => Date.now());
-  const speedRef = useRef(1);
-  const sessionRef = useRef(session);
-  sessionRef.current = session;
-  const lastElapsed = useRef<number | null>(null);
-  const backPressedAt = useRef(0);
-
-  // Load the saved workout, and resume a session that was running before a reload.
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const s = Math.min(60, Math.max(1, Number(params.get("speed")) || 1));
-    setSpeed(s);
-    speedRef.current = s;
-    const origin = Date.now();
-    clock.current = s === 1 ? () => Date.now() : () => origin + (Date.now() - origin) * s;
-
-    const w = loadWorkout();
-    setWorkout(w);
-    if (s === 1) {
-      const saved = loadSession(w.id);
-      if (saved && saved.status !== "ended") setSession(saved);
-    }
-    setNow(clock.current());
-  }, []);
-
-  const base = useMemo(() => (workout ? compile(workout, { prepSec: PREP_SEC }) : null), [workout]);
-  const timeline = useMemo(
-    () => (base ? effectiveTimeline(base, session.extensions) : null),
-    [base, session.extensions],
-  );
-  const cues = useMemo(() => (timeline ? cueSchedule(timeline) : []), [timeline]);
-  const summary = useMemo(() => (workout ? summarize(workout) : null), [workout]);
-  const cuesRef = useRef(cues);
-  cuesRef.current = cues;
-
-  // Frame loop: play due cues every frame, re-render ~10 times a second.
-  useEffect(() => {
-    let raf = 0;
-    let lastRender = 0;
-    const frame = () => {
-      const t = clock.current();
-      const s = sessionRef.current;
-      if (s.status === "running") {
-        const e = elapsedMs(s, t);
-        const last = lastElapsed.current;
-        // A large gap means a reload or a stall: don't replay old cues.
-        if (last !== null && e > last && e - last < 1500 * speedRef.current) {
-          if (!s.muted) for (const cue of cuesBetween(cuesRef.current, last, e)) playCue(cue.kind);
-        }
-        lastElapsed.current = e;
-      } else {
-        lastElapsed.current = s.startedAt === null ? null : elapsedMs(s, t);
-      }
-      const real = performance.now();
-      if (real - lastRender >= RENDER_EVERY_MS) {
-        lastRender = real;
-        setNow(t);
-        setSoundOn(isAudioArmed());
-      }
-      raf = requestAnimationFrame(frame);
-    };
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-
-  const flash = useCallback((text: string) => {
-    setNotice(text);
-    window.setTimeout(() => setNotice((n) => (n === text ? null : n)), END_CONFIRM_MS);
-  }, []);
-
-  const dispatch = useCallback(
-    (command: Command) => {
-      if (!base || !workout) return;
-      const t = clock.current();
-      const result = apply(base, sessionRef.current, command, t);
-      if (!result.ok) return;
-      sessionRef.current = result.state;
-      setSession(result.state);
-      if (speed === 1) saveSession(workout.id, result.state);
-      // After a skip, let the new segment's start cue play once.
-      if (JUMPS.has(command.type)) lastElapsed.current = elapsedMs(result.state, t) - 1;
-      setNow(t);
-    },
-    [base, workout, speed],
-  );
-
-  const start = useCallback(() => {
-    setSoundOn(armAudio());
-    void requestWakeLock();
-    dispatch({ type: "start" });
-  }, [dispatch]);
-
-  const reset = useCallback(() => {
-    const fresh = newSession();
-    sessionRef.current = fresh;
-    setSession(fresh);
-    clearSession();
-    lastElapsed.current = null;
-  }, []);
-
-  // Remote control and keyboard.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const code = e.keyCode;
-      const s = sessionRef.current;
-      const finished =
-        s.status === "ended" ||
-        (s.status !== "lobby" && timeline !== null && position(timeline, s, clock.current()).done);
-      let handled = true;
-
-      if (s.status === "lobby") {
-        if (code === K.ok || code === K.space) start();
-        else handled = false;
-      } else if (finished) {
-        if (code === K.ok || code === K.space || code === K.back || code === K.escape) reset();
-        else handled = false;
-      } else if (code === K.ok || code === K.space) {
-        if (!isAudioArmed()) {
-          setSoundOn(armAudio());
-          flash("Sound on");
-        } else {
-          dispatch({ type: s.status === "paused" ? "resume" : "pause" });
-        }
-      } else if (code === K.right) dispatch({ type: "next" });
-      else if (code === K.left) dispatch({ type: "previous" });
-      else if (code === K.up) {
-        dispatch({ type: "extend", sec: 30 });
-        flash("+30 seconds");
-      } else if (code === K.down) {
-        dispatch({ type: "restartBlock" });
-        flash("Block restarted");
-      } else if (code === K.m) {
-        dispatch({ type: "mute" });
-      } else if (code === K.back || code === K.backspace || code === K.escape) {
-        if (Date.now() - backPressedAt.current < END_CONFIRM_MS) dispatch({ type: "end" });
-        else {
-          backPressedAt.current = Date.now();
-          flash("Press Back again to end the workout");
-        }
-      } else handled = false;
-
-      if (handled) e.preventDefault();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [dispatch, start, reset, flash, timeline]);
-
-  // Keep the screen awake while a workout is on (where the browser supports it).
-  useEffect(() => {
-    const onVisible = () => {
-      if (document.visibilityState === "visible" && sessionRef.current.status === "running") {
-        void requestWakeLock();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, []);
-
-  if (!workout || !timeline || !summary) return <div className="tv" />;
-
-  const pos = position(timeline, session, now);
-  const banner = speed > 1 ? `${speed}× preview` : null;
-
-  if (session.status === "lobby") {
-    return <Lobby workout={workout} summary={summary} banner={banner} onStart={start} />;
-  }
-  if (session.status === "ended" || pos.done || !pos.segment) {
-    return <Done workout={workout} summary={summary} ended={session.status === "ended"} onReset={reset} />;
-  }
-
-  return (
-    <Live
-      workout={workout}
-      timeline={timeline}
-      pos={pos}
-      segment={pos.segment}
-      paused={session.status === "paused"}
-      muted={session.muted}
-      soundOn={soundOn}
-      notice={notice}
-      banner={banner}
-    />
-  );
-}
-
-async function requestWakeLock() {
-  try {
-    const nav = navigator as Navigator & { wakeLock?: { request: (type: "screen") => Promise<unknown> } };
-    await nav.wakeLock?.request("screen");
-  } catch {
-    // Not supported or refused; turn off the TV's own screen saver instead.
-  }
-}
-
-/* ---------- Views ---------- */
-
-function Lobby(props: { workout: Workout; summary: WorkoutSummary; banner: string | null; onStart: () => void }) {
-  const { workout, summary } = props;
-  return (
-    <div className="tv tv-lobby">
-      <TopBar left={<span className="brand">KAOSMT</span>} right={props.banner} />
-      <div className="lobby-body">
-        <h1 className="lobby-title">{workout.name}</h1>
-        <p className="lobby-meta">
-          {formatClock(summary.totalMs)} total · {summary.blocks} blocks · {summary.workIntervals} intervals
-        </p>
-        <ol
-          className="lobby-blocks"
-          style={{ gridTemplateRows: `repeat(${Math.ceil(workout.blocks.length / 2)}, auto)` }}
-        >
-          {workout.blocks.map((b, i) => (
-            <li key={b.id} style={{ borderLeftColor: b.color }}>
-              <span className="lb-name">
-                {i + 1}. {b.name}
-              </span>
-              <span className="lb-ex">{uniqueNames(b).join(" · ") || "Rest"}</span>
-              <span className="lb-shape">
-                {blockShape(b)}
-                {b.restAfterSec ? ` + ${formatClock(b.restAfterSec * 1000)} rest` : ""}
-              </span>
-            </li>
-          ))}
-        </ol>
-        {summary.equipment.length > 0 && <p className="lobby-equip">Equipment: {summary.equipment.join(", ")}</p>}
-        <button className="start-btn" onClick={props.onStart} autoFocus>
-          Press OK to turn on sound and start
-        </button>
-        <p className="keys">OK pause · ◀ ▶ skip · ▲ +30 s · ▼ restart block · Back twice to end</p>
-      </div>
-    </div>
-  );
-}
-
-function Live(props: {
-  workout: Workout;
-  timeline: Timeline;
-  pos: Position;
-  segment: Segment;
-  paused: boolean;
-  muted: boolean;
-  soundOn: boolean;
-  notice: string | null;
-  banner: string | null;
-}) {
-  const { workout, timeline, pos, segment } = props;
-  const block = workout.blocks[segment.blockIndex];
-  const final = pos.segmentRemainingMs <= 3000;
-  const color = segment.kind === "rest" ? "#14b8a6" : segment.kind === "prep" ? "#6b7280" : (block?.color ?? "#e5383b");
-
-  const classes = ["tv", `phase-${segment.kind}`, final && !props.paused ? "final" : "", props.paused ? "paused" : ""]
-    .filter(Boolean)
-    .join(" ");
-
-  const right =
-    segment.kind === "prep"
-      ? props.banner
-      : [
-          props.banner,
-          `Block ${segment.blockIndex + 1} of ${workout.blocks.length}`,
-          segment.rounds > 1 && segment.kind === "work" ? `Round ${segment.round} of ${segment.rounds}` : null,
-        ]
-          .filter(Boolean)
-          .join("  ·  ");
-
-  return (
-    <div className={classes} style={{ background: phaseBackground(color) }}>
-      <TopBar
-        left={
-          <>
-            <span className="brand">KAOSMT</span>
-            <span className="top-name">{workout.name}</span>
-          </>
-        }
-        right={right}
-      />
-
-      {segment.kind === "work" && <WorkView workout={workout} timeline={timeline} pos={pos} segment={segment} color={color} />}
-      {segment.kind === "rest" && <RestView workout={workout} timeline={timeline} pos={pos} segment={segment} />}
-      {segment.kind === "prep" && <PrepView workout={workout} pos={pos} />}
-
-      <footer className="tv-bottom">
-        <div className="stat">
-          <span className="stat-label">{segment.kind === "work" ? "Block left" : "Next block in"}</span>
-          <span className="stat-value">{formatClock(segment.kind === "work" ? pos.blockRemainingMs : pos.segmentRemainingMs)}</span>
-        </div>
-        <div className="progress">
-          <div className="progress-fill" style={{ width: `${Math.min(100, pos.progress * 100).toFixed(2)}%` }} />
-        </div>
-        <div className="stat stat-right">
-          <span className="stat-label">Workout left</span>
-          <span className="stat-value">{formatClock(pos.totalRemainingMs)}</span>
-        </div>
-      </footer>
-
-      {props.paused && <div className="overlay">PAUSED</div>}
-      {!props.soundOn && !props.muted && <div className="warn">Sound is off · press OK to turn it on</div>}
-      {props.muted && <div className="warn">Muted · press M to unmute</div>}
-      {props.notice && <div className="notice">{props.notice}</div>}
-    </div>
-  );
-}
-
-function WorkView(props: { workout: Workout; timeline: Timeline; pos: Position; segment: Segment; color: string }) {
-  const { timeline, pos, segment } = props;
-  const blockSegs = timeline.segments.filter((s) => s.blockIndex === segment.blockIndex && !s.restAfterBlock);
-  const blockStart = blockSegs[0]?.startMs ?? 0;
-
-  return (
-    <main className="tv-main">
-      <section className="tv-now">
-        <div className="block-label" style={{ color: props.color }}>
-          {segment.blockName}
-        </div>
-        <div className="exercise" style={{ fontSize: nameSize(segment.label) }}>
-          {segment.label}
-        </div>
-        <div className="count">{formatClock(pos.segmentRemainingMs)}</div>
-        <div className="up-next">Up next · {nextLabel(pos.next, segment)}</div>
-      </section>
-      <aside className="tv-list">
-        {blockSegs.map((s) => {
-          const state = s.index === segment.index ? "active" : s.index < segment.index ? "done" : "upcoming";
-          return (
-            <div key={s.index} className={`row row-${state}`} style={state === "active" ? { borderLeftColor: props.color } : undefined}>
-              <span className="row-time">{formatClock(s.startMs - blockStart)}</span>
-              <span className="row-name">{s.kind === "rest" ? "Rest" : s.label}</span>
-            </div>
-          );
-        })}
-      </aside>
-    </main>
-  );
-}
-
-function RestView(props: { workout: Workout; timeline: Timeline; pos: Position; segment: Segment }) {
-  const { workout, timeline, pos, segment } = props;
-  const nextWork = timeline.segments.find((s) => s.index > segment.index && s.kind === "work");
-  const nextBlock = nextWork ? workout.blocks[nextWork.blockIndex] : undefined;
-  const sameBlock = nextWork && nextWork.blockIndex === segment.blockIndex;
-
-  return (
-    <main className="tv-main rest-main">
-      <section className="tv-now">
-        <div className="block-label">{sameBlock ? "Rest between rounds" : "Recovery"}</div>
-        <div className="count">{formatClock(pos.segmentRemainingMs)}</div>
-      </section>
-      <aside className="tv-list rest-next">
-        {nextBlock && nextWork ? (
-          <>
-            <div className="rest-next-title" style={{ color: nextBlock.color }}>
-              Up next · {nextBlock.name}
-              {sameBlock ? ` · round ${nextWork.round} of ${nextWork.rounds}` : ""}
-            </div>
-            {nextBlock.exercises.map((ex, i) => (
-              <div key={i} className="row row-upcoming">
-                <span className="row-time">{ex.workSec ?? nextBlock.workSec} s</span>
-                <span className="row-name">{ex.name}</span>
-              </div>
-            ))}
-            {nextBlock.rounds > 1 && !sameBlock && <div className="rest-rounds">× {nextBlock.rounds} rounds</div>}
-            {equipmentOf(nextBlock).length > 0 && (
-              <div className="rest-equip">Grab: {equipmentOf(nextBlock).join(", ")}</div>
-            )}
-          </>
-        ) : (
-          <div className="rest-next-title">Last stretch</div>
-        )}
-      </aside>
-    </main>
-  );
-}
-
-function PrepView(props: { workout: Workout; pos: Position }) {
-  const first = props.workout.blocks[0];
-  return (
-    <main className="tv-main prep-main">
-      <section className="tv-now">
-        <div className="block-label">Get ready</div>
-        <div className="count">{formatClock(props.pos.segmentRemainingMs)}</div>
-        {first && (
-          <div className="up-next">
-            First up · {first.name}: {first.exercises[0]?.name ?? ""}
-          </div>
-        )}
-      </section>
-    </main>
-  );
-}
-
-function Done(props: { workout: Workout; summary: WorkoutSummary; ended: boolean; onReset: () => void }) {
-  return (
-    <div className="tv tv-done">
-      <TopBar left={<span className="brand">KAOSMT</span>} right={props.workout.name} />
-      <div className="done-body">
-        <div className="done-title">{props.ended ? "Workout ended" : "Workout complete"}</div>
-        <div className="done-meta">
-          {formatClock(props.summary.totalMs)} · {props.summary.workIntervals} intervals
-        </div>
-        <button className="start-btn" onClick={props.onReset} autoFocus>
-          Press OK to go back to the start
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function TopBar(props: { left: React.ReactNode; right: React.ReactNode }) {
-  return (
-    <header className="tv-top">
-      <div className="top-left">{props.left}</div>
-      <div className="top-right">{props.right}</div>
-    </header>
-  );
-}
-
-/* ---------- Helpers ---------- */
-
-function uniqueNames(b: Block): string[] {
-  const seen = new Set<string>();
-  return b.exercises.map((e) => e.name).filter((n) => (seen.has(n) ? false : (seen.add(n), true)));
-}
-
-function blockShape(b: Block): string {
-  if (b.type === "rest") return `${formatClock(b.workSec * 1000)} rest`;
-  const n = b.exercises.length;
-  const total = b.exercises.reduce((sum, e) => sum + (e.workSec ?? b.workSec), 0) * b.rounds + (b.restBetweenRoundsSec ?? 0) * (b.rounds - 1);
-  const shape = b.exercises.some((e) => e.workSec !== undefined)
-    ? `${n} exercises`
-    : `${n} × ${b.workSec} s${b.rounds > 1 ? ` × ${b.rounds} rounds` : ""}`;
-  return `${formatClock(total * 1000)} · ${shape}`;
-}
-
-function equipmentOf(b: Block): string[] {
-  return [...new Set(b.exercises.flatMap((e) => e.equipment ?? []))];
-}
-
-function nextLabel(next: Segment | null, current: Segment): string {
-  if (!next) return "Finish";
-  if (next.kind === "rest") return `Rest ${formatClock(next.durationMs)}`;
-  if (next.blockIndex !== current.blockIndex) return `${next.blockName}: ${next.label}`;
-  return next.label;
-}
-
-/** Width of the name column, in vw (see .tv-main in globals.css). */
-const NAME_COLUMN_VW = 57;
-/** Average width of a bold uppercase letter, in em. Kept generous so names never clip. */
-const CAP_WIDTH_EM = 0.72;
+/** How often an unpaired TV checks whether it has been paired. */
+const PAIR_POLL_MS = 3000;
+/** Safety net under Realtime: re-read the session this often. */
+const REFRESH_MS = 30_000;
+/** Re-sync with the server clock this often; TV clocks drift. */
+const CLOCK_SYNC_MS = 10 * 60_000;
 
 /**
- * Picks the largest font size that fits the name on one line, or on two lines
- * split at the best word break, so names like "Kettlebell American Swings"
- * are never cut off.
+ * The gym TV. It signs in anonymously, shows a pairing code until an admin
+ * pairs it to a room, then shows whatever workout a coach puts on that room,
+ * following phone commands live. The LG remote works as a fallback controller.
  */
-function nameSize(name: string): string {
-  const fit = (chars: number) => NAME_COLUMN_VW / (Math.max(chars, 6) * CAP_WIDTH_EM);
-  const oneLine = Math.min(9, fit(name.length));
+export default function TvPage() {
+  const [status, setStatus] = useState<Status>({ kind: "connecting" });
+  const [session, setSession] = useState<SessionRow | null>(null);
+  const [workout, setWorkout] = useState<Workout | null>(null);
+  const [soundOn, setSoundOn] = useState(false);
+  const clock = useRef<() => number>(() => Date.now());
+  const sessionRef = useRef<SessionRow | null>(null);
+  sessionRef.current = session;
+  const versionRef = useRef<string | null>(null);
 
-  const words = name.trim().split(/\s+/);
-  let longest = name.length;
-  for (let i = 1; i < words.length; i++) {
-    const a = words.slice(0, i).join(" ").length;
-    const b = words.slice(i).join(" ").length;
-    longest = Math.min(longest, Math.max(a, b));
+  // Find out whether this TV is paired, or get its pairing code.
+  const checkStatus = useCallback(async (): Promise<Status> => {
+    const { data, error } = await supabase().rpc("display_status");
+    if (error) throw error;
+    if (data.paired) {
+      return { kind: "paired", roomId: data.roomId, roomName: data.roomName, displayName: data.displayName };
+    }
+    return { kind: "unpaired", code: data.code };
+  }, []);
+
+  // Sign in, sync the clock, then check pairing.
+  useEffect(() => {
+    if (!hasSupabase()) {
+      setStatus({ kind: "offline", message: "The database isn’t set up in this copy of the app." });
+      return;
+    }
+    const db = supabase();
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data } = await db.auth.getSession();
+        if (!data.session) {
+          const { error } = await db.auth.signInAnonymously();
+          if (error) throw error;
+        } else if (!data.session.user.is_anonymous) {
+          // A coach's browser is signed in as the coach; a TV needs its own sign-in.
+          if (!cancelled) {
+            setStatus({
+              kind: "offline",
+              message: "This browser is signed in as a coach. Open the TV page on the TV, or in a private window.",
+            });
+          }
+          return;
+        }
+        clock.current = (await syncServerClock(db)).now;
+        const s = await checkStatus();
+        if (!cancelled) setStatus(s);
+      } catch (e) {
+        if (!cancelled) setStatus({ kind: "offline", message: `Can’t reach the server: ${errorText(e)}` });
+      }
+    })();
+    const resync = window.setInterval(() => {
+      void syncServerClock(db).then((c) => (clock.current = c.now));
+    }, CLOCK_SYNC_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(resync);
+    };
+  }, [checkStatus]);
+
+  // While unpaired, keep checking; a paired TV checks now and then in case it was removed.
+  useEffect(() => {
+    if (status.kind !== "unpaired" && status.kind !== "paired") return;
+    const every = status.kind === "unpaired" ? PAIR_POLL_MS : REFRESH_MS;
+    const timer = window.setInterval(() => {
+      void checkStatus()
+        .then((s) => setStatus((old) => (sameStatus(old, s) ? old : s)))
+        .catch(() => undefined);
+    }, every);
+    return () => window.clearInterval(timer);
+  }, [status.kind, checkStatus]);
+
+  const roomId = status.kind === "paired" ? status.roomId : null;
+
+  const showSession = useCallback(async (row: SessionRow) => {
+    const current = sessionRef.current;
+    if (row.status === "ended") {
+      // Show the finish screen of the session we were on; ignore others ending.
+      if (current && current.id === row.id && row.seq >= current.seq) setSession(row);
+      return;
+    }
+    if (current && current.id === row.id && current.seq > row.seq) return; // older news
+    sessionRef.current = row;
+    setSession(row);
+    if (versionRef.current !== row.workout_version_id) {
+      versionRef.current = row.workout_version_id;
+      const { data } = await supabase().from("workout_versions").select("data").eq("id", row.workout_version_id).single();
+      if (versionRef.current === row.workout_version_id && data) setWorkout(data.data as Workout);
+    }
+  }, []);
+
+  const loadRoomSession = useCallback(async () => {
+    if (!roomId) return;
+    const db = supabase();
+    const { data } = await db
+      .from("sessions")
+      .select("*")
+      .eq("room_id", roomId)
+      .neq("status", "ended")
+      .order("created_at", { ascending: false })
+      .limit(1);
+    const row = (data?.[0] as SessionRow | undefined) ?? null;
+    if (row) {
+      await showSession(row);
+      return;
+    }
+    const current = sessionRef.current;
+    if (current && current.status !== "ended") {
+      // It ended while we weren't listening.
+      const { data: old } = await db.from("sessions").select("*").eq("id", current.id).maybeSingle();
+      if (old) await showSession(old as SessionRow);
+      else setSession(null);
+    }
+  }, [roomId, showSession]);
+
+  // Follow the room's session live.
+  useEffect(() => {
+    if (!roomId) {
+      setSession(null);
+      setWorkout(null);
+      versionRef.current = null;
+      return;
+    }
+    const db = supabase();
+    let channel: RealtimeChannel | null = null;
+    let stopped = false;
+    void (async () => {
+      await db.realtime.setAuth();
+      if (stopped) return;
+      channel = db
+        .channel(`tv-${roomId}`)
+        .on("postgres_changes", { event: "*", schema: "public", table: "sessions", filter: `room_id=eq.${roomId}` }, (p) => {
+          void showSession(p.new as SessionRow);
+        })
+        .subscribe((s) => {
+          // Catch up on anything missed while connecting or after a dropout.
+          if (s === "SUBSCRIBED") void loadRoomSession();
+        });
+    })();
+    const timer = window.setInterval(() => void loadRoomSession(), REFRESH_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      if (channel) void db.removeChannel(channel);
+    };
+  }, [roomId, showSession, loadRoomSession]);
+
+  // The remote's commands: show them at once, then store them. If a phone got
+  // there first, the database returns the latest session and we show that.
+  const commit = useCallback(
+    (command: Command, next: SessionState) => {
+      const current = sessionRef.current;
+      if (!current || !workout) return;
+      const optimistic: SessionRow = { ...current, state: next, seq: next.seq, status: next.status };
+      sessionRef.current = optimistic;
+      setSession(optimistic);
+      void sendCommand(supabase(), current, workout, command, clock.current(), next)
+        .then((r) => {
+          if (r.ok) return;
+          // Rejected: put back the database's version, even if it is "older" than our guess.
+          if (r.session) {
+            sessionRef.current = null;
+            void showSession(r.session);
+          }
+        })
+        .catch(() => void loadRoomSession());
+    },
+    [workout, showSession, loadRoomSession],
+  );
+
+  const ready = status.kind === "paired" && session !== null && workout !== null;
+
+  // On the waiting screens OK turns the sound on, so the first bell isn't missed.
+  useEffect(() => {
+    if (ready) return; // TvPlayer handles keys
+    const onKey = (e: KeyboardEvent) => {
+      if (e.keyCode === 13 || e.keyCode === 32) {
+        setSoundOn(armAudio());
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    const t = window.setInterval(() => setSoundOn(isAudioArmed()), 1000);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.clearInterval(t);
+    };
+  }, [ready]);
+
+  const now = useCallback(() => clock.current(), []);
+
+  if (ready) {
+    return (
+      <TvPlayer
+        key={session.id}
+        workout={workout}
+        session={session.state}
+        clock={now}
+        commit={commit}
+        lobbyStartLabel="Press OK to start, or start from the coach’s phone"
+      />
+    );
   }
-  const twoLines = Math.min(7, fit(longest));
 
-  const vw = Math.max(oneLine, twoLines);
-  return `min(${vw.toFixed(2)}vw, ${(vw * 1.78).toFixed(2)}vh)`;
+  return (
+    <div className="tv tv-lobby">
+      <TopBar
+        left={<span className="brand">KAOSMT</span>}
+        right={status.kind === "paired" ? `${status.roomName} · ${status.displayName}` : null}
+      />
+      <div className="done-body">
+        {status.kind === "connecting" && <div className="done-meta">Connecting…</div>}
+        {status.kind === "offline" && (
+          <>
+            <div className="wait-title">Not connected</div>
+            <div className="done-meta">{status.message}</div>
+            <a className="start-btn" href="/tv/local">
+              Use this TV offline
+            </a>
+          </>
+        )}
+        {status.kind === "unpaired" && (
+          <>
+            <div className="done-meta">Pair this TV on the coach page with this code</div>
+            <div className="pair-code">
+              {status.code.slice(0, 3)} {status.code.slice(3)}
+            </div>
+            <div className="done-meta">The code changes every 15 minutes.</div>
+          </>
+        )}
+        {status.kind === "paired" && (
+          <>
+            <div className="wait-title">{status.roomName}</div>
+            <div className="done-meta">Waiting for a workout from the coach</div>
+            <div className={soundOn ? "sound-state on" : "sound-state"}>
+              {soundOn ? "Sound on" : "Press OK to turn on sound"}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
 }
 
-function phaseBackground(hex: string): string {
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-  if (!m) return "#000";
-  const [r, g, b] = [m[1], m[2], m[3]].map((h) => parseInt(h!, 16));
-  return `radial-gradient(ellipse at 30% 40%, rgba(${r},${g},${b},0.32), rgba(${r},${g},${b},0.08) 60%, #000 100%), #000`;
+function sameStatus(a: Status, b: Status): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "unpaired" && b.kind === "unpaired") return a.code === b.code;
+  if (a.kind === "paired" && b.kind === "paired") {
+    return a.roomId === b.roomId && a.roomName === b.roomName && a.displayName === b.displayName;
+  }
+  return true;
 }

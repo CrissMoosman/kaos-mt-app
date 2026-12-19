@@ -1,36 +1,118 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { EXAMPLE_WORKOUT_NAME, EXAMPLE_WORKOUT_TEXT, formatClock, parseWorkoutText, summarize } from "@kaos/engine";
+import {
+  EXAMPLE_WORKOUT_NAME,
+  EXAMPLE_WORKOUT_TEXT,
+  formatClock,
+  parseWorkoutJson,
+  parseWorkoutText,
+  summarize,
+  type Workout,
+} from "@kaos/engine";
 import { saveWorkout } from "@/lib/storage";
+import { hasSupabase, supabase } from "@/lib/supabase";
+import { GYM_ID, errorText, saveAndPublish, type WorkoutRow } from "@/lib/db";
+
+type Mode = "text" | "json";
 
 export default function PastePage() {
+  const [mode, setMode] = useState<Mode>("text");
   const [name, setName] = useState(EXAMPLE_WORKOUT_NAME);
   const [text, setText] = useState(EXAMPLE_WORKOUT_TEXT);
+  const [json, setJson] = useState("");
+  const [canSave, setCanSave] = useState(false);
+  const [editing, setEditing] = useState<WorkoutRow | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const { workout, warnings } = useMemo(
-    () => parseWorkoutText(text, { id: `pasted-${hash(name + text)}`, name: name.trim() || "Untitled workout" }),
-    [name, text],
-  );
+  // Signed-in coaches can save to the gym. ?workout=<id> opens a saved workout as JSON.
+  useEffect(() => {
+    if (!hasSupabase()) return;
+    const db = supabase();
+    void (async () => {
+      const { data } = await db.auth.getSession();
+      const user = data.session?.user;
+      if (!user || user.is_anonymous) return;
+      const m = await db.from("organization_members").select("role").eq("organization_id", GYM_ID).eq("user_id", user.id).maybeSingle();
+      if (m.data?.role !== "admin" && m.data?.role !== "coach") return;
+      setCanSave(true);
+
+      const id = new URLSearchParams(window.location.search).get("workout");
+      if (!id) return;
+      const w = await db.from("workouts").select("*").eq("id", id).single();
+      if (w.error) {
+        setError(errorText(w.error));
+        return;
+      }
+      const row = w.data as WorkoutRow;
+      setEditing(row);
+      setName(row.name);
+      setJson(JSON.stringify(stripIds(row.draft), null, 2));
+      setMode("json");
+    })();
+  }, []);
+
+  const parsed = useMemo(() => {
+    const workoutName = name.trim() || "Untitled workout";
+    if (mode === "text") return parseWorkoutText(text, { id: `pasted-${hash(name + text)}`, name: workoutName });
+    return parseWorkoutJson(json, { id: `json-${hash(name + json)}`, name: workoutName });
+  }, [mode, name, text, json]);
+  const { workout, warnings } = parsed;
   const summary = useMemo(() => summarize(workout), [workout]);
-  const canSend = workout.blocks.length > 0;
+  const ready = workout.blocks.length > 0;
 
-  const send = (speed?: number) => {
+  const switchMode = (next: Mode) => {
+    // Carry the current workout over, so text can be fine-tuned as JSON.
+    if (next === "json" && ready) setJson(JSON.stringify(stripIds(workout), null, 2));
+    setMode(next);
+  };
+
+  const tryHere = (speed?: number) => {
     saveWorkout(workout);
-    window.location.href = speed ? `/tv?speed=${speed}` : "/tv";
+    window.location.href = speed ? `/tv/local?speed=${speed}` : "/tv/local";
+  };
+
+  const publish = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await saveAndPublish(supabase(), workout, editing?.id);
+      window.location.href = "/coach";
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
   };
 
   return (
     <main className="page paste">
       <p className="brand">
-        <Link href="/">KAOSMT</Link>
+        <Link href={canSave ? "/coach" : "/"}>KAOSMT</Link>
       </p>
-      <h1>Paste a workout</h1>
-      <p className="muted">
-        Write it the usual way: a line like <code>Cardio - 4 minutes</code> starts a block, lines like{" "}
-        <code>0:00 - Punching Jacks</code> add exercises, and <code>Rest - 1 minute</code> adds rest after the block.
-      </p>
+      <h1>{editing ? `Edit ${editing.name}` : "New workout"}</h1>
+
+      <div className="tabs" role="tablist">
+        <button role="tab" aria-selected={mode === "text"} className={mode === "text" ? "tab on" : "tab"} onClick={() => switchMode("text")}>
+          Paste text
+        </button>
+        <button role="tab" aria-selected={mode === "json"} className={mode === "json" ? "tab on" : "tab"} onClick={() => switchMode("json")}>
+          JSON
+        </button>
+      </div>
+
+      {mode === "text" ? (
+        <p className="muted">
+          Write it the usual way: a line like <code>Cardio - 4 minutes</code> starts a block, lines like{" "}
+          <code>0:00 - Punching Jacks</code> add exercises, and <code>Rest - 1 minute</code> adds rest after the block.
+        </p>
+      ) : (
+        <p className="muted">
+          Blocks with <code>name</code>, <code>workSec</code>, <code>rounds</code>, <code>restAfterSec</code> and{" "}
+          <code>exercises</code>. Switching from text fills this in, so you can adjust timings exactly.
+        </p>
+      )}
 
       <div className="paste-grid">
         <section>
@@ -39,8 +121,12 @@ export default function PastePage() {
             <input value={name} onChange={(e) => setName(e.target.value)} />
           </label>
           <label className="field">
-            <span>Workout text</span>
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={24} spellCheck={false} />
+            <span>{mode === "text" ? "Workout text" : "Workout JSON"}</span>
+            {mode === "text" ? (
+              <textarea value={text} onChange={(e) => setText(e.target.value)} rows={24} spellCheck={false} />
+            ) : (
+              <textarea value={json} onChange={(e) => setJson(e.target.value)} rows={24} spellCheck={false} />
+            )}
           </label>
         </section>
 
@@ -84,7 +170,7 @@ export default function PastePage() {
             </thead>
             <tbody>
               {workout.blocks.map((b, i) => (
-                <tr key={b.id}>
+                <tr key={`${b.id}-${i}`}>
                   <td>{i + 1}</td>
                   <td>
                     <span className="swatch" style={{ background: b.color }} />
@@ -104,19 +190,42 @@ export default function PastePage() {
           </table>
 
           {summary.equipment.length > 0 && <p className="muted">Equipment: {summary.equipment.join(", ")}</p>}
+          {error && <p className="error">{error}</p>}
 
           <div className="actions">
-            <button disabled={!canSend} onClick={() => send()}>
-              Send to TV
+            {canSave && (
+              <button className="btn" disabled={!ready || busy} onClick={publish}>
+                {busy ? "Saving…" : editing ? "Publish new version" : "Save and publish"}
+              </button>
+            )}
+            <button className="btn secondary" disabled={!ready} onClick={() => tryHere()}>
+              Try it on this screen
             </button>
-            <button className="secondary" disabled={!canSend} onClick={() => send(10)}>
+            <button className="btn secondary" disabled={!ready} onClick={() => tryHere(10)}>
               Preview at 10× speed
             </button>
           </div>
+          {!canSave && hasSupabase() && (
+            <p className="muted small">
+              <Link href="/login">Sign in</Link> as a coach to save workouts for the gym TV.
+            </p>
+          )}
         </section>
       </div>
     </main>
   );
+}
+
+/** Ids are made fresh on import, so the JSON a coach edits stays short. */
+function stripIds(w: Workout): object {
+  return {
+    name: w.name,
+    ...(w.autoRestSec !== undefined ? { autoRestSec: w.autoRestSec } : {}),
+    blocks: w.blocks.map(({ id: _id, color: _color, ...b }) => ({
+      ...b,
+      exercises: b.exercises.map((e) => (e.equipment && e.equipment.length === 0 ? { ...e, equipment: undefined } : e)),
+    })),
+  };
 }
 
 function hash(s: string): string {

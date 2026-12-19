@@ -529,3 +529,187 @@ code {
   color: var(--dim);
   margin: 2vh 0 5vh;
 }
+
+/* ---------- TV waiting screens ---------- */
+
+.wait-title {
+  font-size: 9vh;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.pair-code {
+  font-size: 22vh;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  margin: 2vh 0;
+}
+
+.sound-state {
+  font-size: 3.4vh;
+  padding: 1.6vh 3vw;
+  border-radius: 1.4vh;
+  background: #f2994a;
+  color: #000;
+  font-weight: 700;
+}
+
+.sound-state.on {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--ink);
+}
+
+a.start-btn {
+  text-decoration: none;
+  display: inline-block;
+}
+
+/* ---------- Coach pages ---------- */
+
+.narrow {
+  max-width: 480px;
+}
+
+.btn,
+.tab {
+  display: inline-block;
+  background: var(--red);
+  color: #fff;
+  border: 0;
+  border-radius: 10px;
+  padding: 11px 18px;
+  font: 600 15px var(--font);
+  cursor: pointer;
+  text-decoration: none;
+  margin: 0 8px 8px 0;
+}
+
+.btn.secondary {
+  background: #222;
+}
+
+.btn.small {
+  padding: 7px 12px;
+  font-size: 13px;
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.link-btn {
+  background: none;
+  border: 0;
+  color: var(--dim);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
+
+.tabs {
+  margin: 8px 0 12px;
+}
+
+.tab {
+  background: #1a1a1a;
+  color: var(--dim);
+}
+
+.tab.on {
+  background: #333;
+  color: #fff;
+}
+
+.field select {
+  width: 100%;
+  background: #111;
+  color: var(--ink);
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: 16px var(--font);
+}
+
+.error {
+  color: #ff8a8a;
+}
+
+.ok {
+  color: #7ee2a8;
+}
+
+.small {
+  font-size: 13px;
+}
+
+.coach h2 {
+  margin: 32px 0 12px;
+  font-size: 20px;
+}
+
+.coach-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.coach-head > * {
+  margin-right: 16px;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.card {
+  background: #111;
+  border: 1px solid #262626;
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 12px;
+}
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.room-session > div:first-child {
+  margin-bottom: 12px;
+}
+
+.paused-text {
+  color: #f2994a;
+}
+
+.tv-admin {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+  color: var(--dim);
+  font-size: 14px;
+}
+
+.pair-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 0 16px;
+  align-items: end;
+}
+
+.pair-form .btn {
+  margin-bottom: 16px;
+}
+
+.actions-cell {
+  text-align: right;
+}
