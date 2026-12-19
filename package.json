@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "npm run dev -w @kaos/web",
     "build": "npm run build -w @kaos/web",
-    "test": "npm test -w @kaos/engine",
+    "test": "npm run test -w @kaos/engine && npm run test -w @kaos/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test:db": "npm run test:db -w @kaos/web"
   }

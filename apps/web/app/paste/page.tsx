@@ -78,7 +78,7 @@ export default function PastePage() {
     setBusy(true);
     setError(null);
     try {
-      await saveAndPublish(supabase(), workout, editing?.id);
+      await saveAndPublish(supabase(), workout, editing?.id, editing?.audience ?? "class");
       window.location.href = "/coach";
     } catch (e) {
       setError(errorText(e));
@@ -193,8 +193,20 @@ export default function PastePage() {
           {error && <p className="error">{error}</p>}
 
           <div className="actions">
+            {canSave && !editing && (
+              <button
+                className="btn"
+                disabled={!ready}
+                onClick={() => {
+                  saveWorkout(workout);
+                  window.location.href = "/builder?from=paste";
+                }}
+              >
+                Open in builder
+              </button>
+            )}
             {canSave && (
-              <button className="btn" disabled={!ready || busy} onClick={publish}>
+              <button className={editing ? "btn" : "btn secondary"} disabled={!ready || busy} onClick={publish}>
                 {busy ? "Saving…" : editing ? "Publish new version" : "Save and publish"}
               </button>
             )}

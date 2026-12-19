@@ -4,5 +4,6 @@ export * from "./session";
 export * from "./cues";
 export * from "./parse";
 export * from "./json";
+export * from "./builder";
 export * from "./examples";
 export * from "./format";

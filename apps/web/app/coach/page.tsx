@@ -275,11 +275,16 @@ export default function CoachPage() {
       <section>
         <div className="section-head">
           <h2>Workouts</h2>
-          <Link className="btn" href="/paste">
-            New workout
-          </Link>
+          <span>
+            <Link className="btn secondary" href="/paste">
+              Paste text
+            </Link>
+            <Link className="btn" href="/builder">
+              New workout
+            </Link>
+          </span>
         </div>
-        {workouts.length === 0 && <p className="muted">No workouts yet. Paste one in to get started.</p>}
+        {workouts.length === 0 && <p className="muted">No workouts yet. Build one, or paste one you’ve already written.</p>}
         <table className="blocks">
           <tbody>
             {workouts.map((w) => (
@@ -287,6 +292,7 @@ export default function CoachPage() {
                 <td>
                   <strong>{w.name}</strong>
                   <div className="muted small">
+                    {w.audience === "home" ? "Home · " : ""}
                     {w.current_version ? `Version ${w.current_version}` : "Draft"} · updated{" "}
                     {new Date(w.updated_at).toLocaleDateString()}
                   </div>
@@ -312,8 +318,11 @@ export default function CoachPage() {
                       Show on {room.name}
                     </button>
                   ))}
-                  <Link className="btn small secondary" href={`/paste?workout=${w.id}`}>
+                  <Link className="btn small secondary" href={`/builder?workout=${w.id}`}>
                     Edit
+                  </Link>
+                  <Link className="btn small secondary" href={`/builder?duplicate=${w.id}`}>
+                    Duplicate
                   </Link>
                 </td>
               </tr>

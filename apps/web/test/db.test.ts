@@ -326,3 +326,82 @@ describe("live sessions", () => {
     expect((await screen.db.rpc("display_status")).data.paired).toBe(false);
   });
 });
+
+describe("exercise library", () => {
+  let swingId = "";
+
+  it("lets a coach add exercises, with names unique regardless of case", async () => {
+    const a = await coach.db
+      .from("exercises")
+      .insert({ organization_id: gymId, name: "Kettlebell Swing", equipment: ["Kettlebell"], created_by: coach.id })
+      .select("id")
+      .single();
+    expect(a.error).toBeNull();
+    swingId = a.data!.id;
+    const dup = await coach.db
+      .from("exercises")
+      .insert({ organization_id: gymId, name: "  kettlebell swing ", created_by: coach.id });
+    expect(dup.error?.code).toBe("23505");
+  });
+
+  it("stores a bodyweight version", async () => {
+    const { error } = await coach.db
+      .from("exercise_alternatives")
+      .upsert({ exercise_id: swingId, organization_id: gymId, name: "Squat Jumps" });
+    expect(error).toBeNull();
+  });
+
+  it("archives instead of deleting", async () => {
+    const del = await coach.db.from("exercises").delete().eq("id", swingId).select();
+    expect(del.data).toEqual([]);
+    const still = await admin.db.from("exercises").select("id").eq("id", swingId);
+    expect(still.data).toHaveLength(1);
+  });
+
+  it("is for staff only", async () => {
+    expect((await member.db.from("exercises").select("id").eq("organization_id", gymId)).data).toEqual([]);
+    expect((await screen.db.from("exercises").select("id").eq("organization_id", gymId)).data).toEqual([]);
+    const add = await member.db.from("exercises").insert({ organization_id: gymId, name: "Sneaky", created_by: member.id });
+    expect(add.error).not.toBeNull();
+  });
+
+  it("can't attach an alternative to another gym's exercise", async () => {
+    const other = await service
+      .from("organizations")
+      .insert({ name: `Other ${run}`, slug: `other-${run}` })
+      .select("id")
+      .single();
+    const ex = await service.from("exercises").insert({ organization_id: other.data!.id, name: "Theirs" }).select("id").single();
+    const { error } = await coach.db
+      .from("exercise_alternatives")
+      .insert({ exercise_id: ex.data!.id, organization_id: gymId, name: "Mine now" });
+    expect(error).not.toBeNull();
+    await service.from("organizations").delete().eq("id", other.data!.id);
+  });
+});
+
+describe("home workouts", () => {
+  it("can't be published until every kettlebell move has a bodyweight version", async () => {
+    const w = await coach.db
+      .from("workouts")
+      .insert({ organization_id: gymId, name: "Home 1", audience: "home", draft: workout, created_by: coach.id })
+      .select("id")
+      .single();
+    const s = summarize(workout);
+    const totals = { totalMs: s.totalMs, workMs: s.workMs, restMs: s.restMs, workIntervals: s.workIntervals, equipment: s.equipment };
+
+    const blocked = await coach.db.rpc("publish_workout", { p_workout_id: w.data!.id, p_data: workout, p_totals: totals });
+    expect(blocked.error?.message).toMatch(/Add a bodyweight version of .*Kettlebell Halos/);
+
+    const withAlternatives = {
+      ...workout,
+      blocks: workout.blocks.map((b) => ({
+        ...b,
+        exercises: b.exercises.map((e) => ({ ...e, bodyweightAlternative: "Squat Jumps" })),
+      })),
+    };
+    const ok = await coach.db.rpc("publish_workout", { p_workout_id: w.data!.id, p_data: withAlternatives, p_totals: totals });
+    expect(ok.error).toBeNull();
+    expect(ok.data.version).toBe(1);
+  });
+});

@@ -14,7 +14,7 @@ export type WorkoutRow = {
   id: string;
   organization_id: string;
   name: string;
-  audience: "class" | "home";
+  audience: Audience;
   draft: Workout;
   current_version: number | null;
   updated_at: string;
@@ -79,31 +79,103 @@ export async function sendCommand(
   return data as CommandResult;
 }
 
+export type Audience = "class" | "home";
+
+export type ExerciseRow = {
+  id: string;
+  name: string;
+  category: string | null;
+  equipment: string[];
+  /** Bodyweight version, from exercise_alternatives. */
+  bodyweight: string | null;
+};
+
+/** The gym's exercise library, kettlebell moves first. */
+export async function loadLibrary(db: SupabaseClient): Promise<ExerciseRow[]> {
+  const { data, error } = await db
+    .from("exercises")
+    .select("id, name, category, equipment, exercise_alternatives(name, kind)")
+    .eq("organization_id", GYM_ID)
+    .is("archived_at", null)
+    .order("name");
+  if (error) throw error;
+  type Raw = { id: string; name: string; category: string | null; equipment: string[]; exercise_alternatives: { name: string; kind: string }[] };
+  return ((data ?? []) as Raw[]).map((e) => ({
+    id: e.id,
+    name: e.name,
+    category: e.category,
+    equipment: e.equipment,
+    bodyweight: e.exercise_alternatives.find((a) => a.kind === "bodyweight")?.name ?? null,
+  }));
+}
+
+export async function createExercise(db: SupabaseClient, name: string, equipment: string[]): Promise<ExerciseRow> {
+  const { data: auth } = await db.auth.getUser();
+  const { data, error } = await db
+    .from("exercises")
+    .insert({
+      organization_id: GYM_ID,
+      name: name.trim(),
+      equipment,
+      category: equipment.includes("Kettlebell") ? "Kettlebell" : null,
+      created_by: auth.user?.id,
+    })
+    .select("id, name, category, equipment")
+    .single();
+  if (error) {
+    if (error.code === "23505") throw new Error(`“${name.trim()}” is already in the library.`);
+    throw error;
+  }
+  return { ...(data as Omit<ExerciseRow, "bodyweight">), bodyweight: null };
+}
+
+/** Remembers an exercise's bodyweight version in the library. Empty text removes it. */
+export async function saveBodyweight(db: SupabaseClient, exerciseId: string, name: string): Promise<void> {
+  const trimmed = name.trim();
+  const { error } = trimmed
+    ? await db.from("exercise_alternatives").upsert({ exercise_id: exerciseId, organization_id: GYM_ID, kind: "bodyweight", name: trimmed })
+    : await db.from("exercise_alternatives").delete().eq("exercise_id", exerciseId).eq("kind", "bodyweight");
+  if (error) throw error;
+}
+
+/** Saves the draft, creating the workout on first save. Returns its id. */
+export async function saveDraft(
+  db: SupabaseClient,
+  workout: Workout,
+  audience: Audience,
+  existingId?: string | null,
+): Promise<string> {
+  if (existingId) {
+    const { error } = await db
+      .from("workouts")
+      .update({ name: workout.name, audience, draft: { ...workout, id: existingId } })
+      .eq("id", existingId);
+    if (error) throw error;
+    return existingId;
+  }
+  const { data: auth } = await db.auth.getUser();
+  if (!auth.user) throw new Error("Sign in to save workouts");
+  const { data, error } = await db
+    .from("workouts")
+    .insert({ organization_id: GYM_ID, name: workout.name, audience, draft: workout, created_by: auth.user.id })
+    .select("id")
+    .single();
+  if (error) throw error;
+  return data.id as string;
+}
+
 /** Saves a workout from the builder or paste page and publishes it as a new version. */
 export async function saveAndPublish(
   db: SupabaseClient,
   workout: Workout,
-  existingId?: string,
+  existingId?: string | null,
+  audience: Audience = "class",
 ): Promise<{ workoutId: string; version: VersionRow }> {
-  const { data: auth } = await db.auth.getUser();
-  if (!auth.user) throw new Error("Sign in to save workouts");
-
-  let workoutId = existingId;
-  if (!workoutId) {
-    const { data, error } = await db
-      .from("workouts")
-      .insert({ organization_id: GYM_ID, name: workout.name, draft: workout, created_by: auth.user.id })
-      .select("id")
-      .single();
-    if (error) throw error;
-    workoutId = data.id as string;
-  }
-
+  const workoutId = await saveDraft(db, workout, audience, existingId);
   const s = summarize(workout);
-  const data = { ...workout, id: workoutId };
   const { data: version, error } = await db.rpc("publish_workout", {
     p_workout_id: workoutId,
-    p_data: data,
+    p_data: { ...workout, id: workoutId },
     p_totals: {
       totalMs: s.totalMs,
       workMs: s.workMs,
