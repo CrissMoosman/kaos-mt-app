@@ -1,0 +1,14 @@
+{
+  "name": "kaos-training-app",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @kaos/web",
+    "build": "npm run build -w @kaos/web",
+    "test": "npm test -w @kaos/engine",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}

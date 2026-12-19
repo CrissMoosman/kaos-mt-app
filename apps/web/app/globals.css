@@ -1,0 +1,531 @@
+/*
+ * The TV screen must work in the LG TV's built-in browser, which can be an
+ * older Chromium. Avoid flexbox `gap`, `inset`, `aspect-ratio`, `color-mix`
+ * and `:has()` here; grid `gap`, CSS variables, min() and vw/vh are fine.
+ */
+
+:root {
+  --red: #e5383b;
+  --ink: #ffffff;
+  --dim: rgba(255, 255, 255, 0.55);
+  --faint: rgba(255, 255, 255, 0.18);
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: #000;
+  color: var(--ink);
+  font-family: var(--font);
+}
+
+a {
+  color: inherit;
+}
+
+code {
+  background: rgba(255, 255, 255, 0.1);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  font-size: 0.92em;
+}
+
+.brand {
+  color: var(--red);
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.muted {
+  color: var(--dim);
+}
+
+/* ---------- Simple pages ---------- */
+
+.page {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 32px 24px 64px;
+  line-height: 1.5;
+}
+
+.page h1 {
+  margin: 8px 0 12px;
+}
+
+.links li {
+  margin: 10px 0;
+}
+
+.links a {
+  font-weight: 600;
+}
+
+.paste-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 2fr) 3fr;
+  gap: 32px;
+  margin-top: 24px;
+}
+
+@media (max-width: 800px) {
+  .paste-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.field {
+  display: block;
+  margin-bottom: 16px;
+}
+
+.field span {
+  display: block;
+  font-size: 13px;
+  color: var(--dim);
+  margin-bottom: 6px;
+}
+
+.field input,
+.field textarea {
+  width: 100%;
+  background: #111;
+  color: var(--ink);
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.field input {
+  font-family: var(--font);
+  font-size: 16px;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+  gap: 16px;
+  justify-content: start;
+  margin-bottom: 16px;
+}
+
+.summary strong {
+  font-size: 22px;
+  display: block;
+}
+
+.warnings {
+  background: rgba(242, 153, 74, 0.12);
+  border: 1px solid rgba(242, 153, 74, 0.5);
+  border-radius: 8px;
+  padding: 10px 14px 10px 32px;
+  margin: 0 0 16px;
+}
+
+.blocks {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.blocks th,
+.blocks td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid #222;
+  vertical-align: top;
+}
+
+.blocks th {
+  color: var(--dim);
+  font-weight: 500;
+}
+
+.blocks td:nth-child(2) {
+  white-space: nowrap;
+}
+
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 8px;
+}
+
+.actions {
+  margin-top: 20px;
+}
+
+.actions button,
+.start-btn {
+  background: var(--red);
+  color: #fff;
+  border: 0;
+  border-radius: 10px;
+  padding: 12px 20px;
+  font: 600 16px var(--font);
+  cursor: pointer;
+  margin-right: 12px;
+}
+
+.actions button.secondary {
+  background: #222;
+}
+
+.actions button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* ---------- TV ---------- */
+
+.tv {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #000;
+  display: grid;
+  grid-template-rows: 8vh 1fr 12vh;
+  font-size: 2vh;
+  cursor: none;
+  user-select: none;
+}
+
+.tv-lobby,
+.tv-done {
+  cursor: default;
+  grid-template-rows: 8vh 1fr;
+}
+
+.tv-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 3vw;
+  font-size: 2.4vh;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.tv-top .brand {
+  margin-right: 1.5vw;
+}
+
+.top-name {
+  color: var(--ink);
+}
+
+.tv-main {
+  display: grid;
+  grid-template-columns: 1fr 34vw;
+  gap: 3vw;
+  padding: 0 3vw;
+  min-height: 0;
+}
+
+.tv-now {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+.block-label {
+  font-size: 4.2vh;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin-bottom: 1vh;
+}
+
+.exercise {
+  font-weight: 800;
+  line-height: 1.02;
+  text-transform: uppercase;
+  overflow-wrap: break-word;
+  max-height: 2.1em;
+  overflow: hidden;
+}
+
+.count {
+  font-size: min(21vw, 38vh);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  margin: 1vh 0;
+}
+
+.up-next {
+  font-size: 4vh;
+  color: var(--dim);
+}
+
+.tv-list {
+  align-self: center;
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 1.6vh;
+  padding: 2vh 0;
+  max-height: 74vh;
+  overflow: hidden;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 7vw 1fr;
+  align-items: center;
+  padding: 1.3vh 2vw;
+  font-size: 3.3vh;
+  border-left: 0.8vh solid transparent;
+}
+
+.row-time {
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-active {
+  background: rgba(255, 255, 255, 0.12);
+  font-weight: 700;
+}
+
+.row-done {
+  opacity: 0.35;
+}
+
+.rest-next-title {
+  font-size: 3.6vh;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 0 2vw 1.5vh;
+}
+
+.rest-rounds,
+.rest-equip {
+  padding: 1.5vh 2vw 0;
+  font-size: 3vh;
+  color: var(--dim);
+}
+
+.prep-main {
+  grid-template-columns: 1fr;
+  text-align: center;
+}
+
+.tv-bottom {
+  display: grid;
+  grid-template-columns: 20vw 1fr 20vw;
+  align-items: center;
+  gap: 3vw;
+  padding: 0 3vw;
+}
+
+.stat-label {
+  display: block;
+  font-size: 2.2vh;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.stat-value {
+  font-size: 5vh;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-right {
+  text-align: right;
+}
+
+.progress {
+  height: 1.4vh;
+  background: var(--faint);
+  border-radius: 1vh;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--ink);
+}
+
+.overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 16vh;
+  font-weight: 900;
+  letter-spacing: 0.15em;
+}
+
+.warn,
+.notice {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1.2vh 2.4vw;
+  border-radius: 1vh;
+  font-size: 2.8vh;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.warn {
+  top: 9vh;
+  background: #f2994a;
+  color: #000;
+}
+
+.notice {
+  bottom: 14vh;
+  background: rgba(255, 255, 255, 0.92);
+  color: #000;
+}
+
+/* Last 3 seconds: the whole screen pulses so people notice without looking. */
+.tv.final::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  border: 1.6vh solid var(--red);
+  background: rgba(229, 56, 59, 0.18);
+  animation: pulse 1s ease-out infinite;
+}
+
+@keyframes pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.25;
+  }
+}
+
+/* Lobby and done */
+
+.lobby-body,
+.done-body {
+  padding: 2vh 6vw 4vh;
+  overflow: hidden;
+}
+
+.lobby-title {
+  font-size: 7vh;
+  margin: 1vh 0 0.5vh;
+  text-transform: uppercase;
+}
+
+.lobby-meta {
+  font-size: 3.2vh;
+  color: var(--dim);
+  margin: 0 0 3vh;
+}
+
+.lobby-blocks {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 3vh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  /* Fill down the first column, then the second, so blocks read in order. */
+  grid-auto-flow: column;
+  gap: 1.6vh 3vw;
+}
+
+.lobby-blocks li {
+  border-left: 0.8vh solid var(--red);
+  padding: 0.4vh 0 0.4vh 1.4vw;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  font-size: 2.8vh;
+}
+
+.lb-name {
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.lb-shape {
+  color: var(--dim);
+  text-align: right;
+}
+
+.lb-ex {
+  grid-column: 1 / -1;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lobby-equip {
+  font-size: 3.2vh;
+  margin: 0 0 3vh;
+}
+
+.tv .start-btn {
+  font-size: 3.4vh;
+  padding: 2vh 3vw;
+  border-radius: 1.4vh;
+}
+
+.tv .start-btn:focus {
+  outline: 0.5vh solid #fff;
+  outline-offset: 0.5vh;
+}
+
+.keys {
+  font-size: 2.4vh;
+  color: var(--dim);
+  margin-top: 2.5vh;
+}
+
+.done-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.done-title {
+  font-size: 11vh;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.done-meta {
+  font-size: 4vh;
+  color: var(--dim);
+  margin: 2vh 0 5vh;
+}
