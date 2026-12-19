@@ -1,15 +1,14 @@
 "use client";
 
+import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
-  BLOCK_PRESETS,
   blockColor,
   blockDurationSec,
   blockFromPreset,
   formatClock,
   inferEquipment,
-  isKettlebell,
   lintWorkout,
   moveItem,
   newBlockId,
@@ -17,8 +16,8 @@ import {
   summarize,
   type Block,
   type BlockExercise,
-  type BlockType,
   type Workout,
+  type WorkoutWarning,
 } from "@kaos/engine";
 import { hasSupabase, supabase } from "@/lib/supabase";
 import { loadWorkout, saveWorkout } from "@/lib/storage";
@@ -34,26 +33,47 @@ import {
   type ExerciseRow,
   type WorkoutRow,
 } from "@/lib/db";
-import { DurationInput, formatDuration } from "@/components/builder/DurationInput";
-import { ExercisePicker } from "@/components/builder/ExercisePicker";
+import { formatDuration } from "@/lib/duration";
+import { BlockEditor } from "@/components/builder/BlockEditor";
+import { AddBlock, type TemplateRow } from "@/components/builder/AddBlock";
+import { DragHandle, SortableList } from "@/components/builder/Sortable";
+import { Sheet, useIsPhone } from "@/components/builder/Sheet";
 
 type Load = "loading" | "signed-out" | "ready";
 type Msg = { ok: boolean; text: string } | null;
+type HistoryRow = {
+  id: string;
+  version: number;
+  published_at: string;
+  published_by_email: string | null;
+  total_ms: number;
+  work_intervals: number;
+};
+/** What the middle column (desktop) or the bottom sheet (phone) shows. */
+type Panel = "block" | "add" | "details" | null;
 
 const EMPTY: Workout = { id: "new", name: "", blocks: [] };
 
 export default function BuilderPage() {
+  const phone = useIsPhone();
   const [load, setLoad] = useState<Load>("loading");
   const [workoutId, setWorkoutId] = useState<string | null>(null);
   const [version, setVersion] = useState<number | null>(null);
   const [workout, setWorkout] = useState<Workout>(EMPTY);
   const [audience, setAudience] = useState<Audience>("class");
   const [selected, setSelected] = useState(0);
-  const [adding, setAdding] = useState(false);
+  const [panel, setPanel] = useState<Panel>("block");
   const [library, setLibrary] = useState<ExerciseRow[]>([]);
+  const [templates, setTemplates] = useState<TemplateRow[]>([]);
+  const [history, setHistory] = useState<HistoryRow[]>([]);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
+
+  const loadHistory = useCallback(async (id: string) => {
+    const { data } = await supabase().rpc("workout_history", { p_workout_id: id });
+    setHistory((data ?? []) as HistoryRow[]);
+  }, []);
 
   // Open a saved workout (?workout=), a copy of one (?duplicate=), or what the paste page sent (?from=paste).
   useEffect(() => {
@@ -75,7 +95,13 @@ export default function BuilderPage() {
         return;
       }
       try {
-        setLibrary(await loadLibrary(db));
+        const [lib, tpl] = await Promise.all([
+          loadLibrary(db),
+          db.from("block_templates").select("id, name, block").eq("organization_id", GYM_ID).is("archived_at", null).order("name"),
+        ]);
+        setLibrary(lib);
+        setTemplates((tpl.data ?? []) as TemplateRow[]);
+
         const params = new URLSearchParams(window.location.search);
         const openId = params.get("workout") ?? params.get("duplicate");
         if (openId) {
@@ -90,20 +116,22 @@ export default function BuilderPage() {
             setWorkoutId(w.id);
             setVersion(w.current_version);
             setWorkout(w.draft);
+            void loadHistory(w.id);
           }
+          setPanel(window.matchMedia("(max-width: 760px)").matches ? null : "block");
         } else if (params.get("from") === "paste") {
           setWorkout(withFreshIds(loadWorkout()));
           setDirty(true);
+          setPanel(window.matchMedia("(max-width: 760px)").matches ? null : "block");
         } else {
-          setWorkout({ ...EMPTY, blocks: [] });
-          setAdding(true);
+          setPanel("add");
         }
       } catch (e) {
         setMsg({ ok: false, text: errorText(e) });
       }
       setLoad("ready");
     })();
-  }, []);
+  }, [loadHistory]);
 
   // Don't lose work by closing the tab.
   useEffect(() => {
@@ -115,6 +143,16 @@ export default function BuilderPage() {
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
+
+  // After the first save (or opening a copy), the address points at the saved workout.
+  useEffect(() => {
+    if (!workoutId) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("workout") !== workoutId) {
+      url.search = `?workout=${workoutId}`;
+      window.history.replaceState(null, "", url.toString());
+    }
+  }, [workoutId]);
 
   const summary = useMemo(() => summarize(workout), [workout]);
   const warnings = useMemo(() => {
@@ -141,12 +179,18 @@ export default function BuilderPage() {
       ),
     }));
 
-  const addBlock = (presetId: string) => {
-    const block = blockFromPreset(presetId);
-    const at = workout.blocks.length === 0 ? 0 : selected + 1;
+  const insertBlock = (block: Block, position?: number) => {
+    // On a phone "+ Add block" sits under the list, so new blocks go last;
+    // on a desktop they go after the selected block.
+    const at = position ?? (phone || workout.blocks.length === 0 ? workout.blocks.length : Math.min(selected + 1, workout.blocks.length));
     setBlocks([...workout.blocks.slice(0, at), block, ...workout.blocks.slice(at)]);
     setSelected(at);
-    setAdding(false);
+    setPanel("block");
+  };
+
+  const openBlock = (i: number) => {
+    setSelected(i);
+    setPanel("block");
   };
 
   const pickExercise = (bi: number, ei: number, e: ExerciseRow) =>
@@ -168,8 +212,6 @@ export default function BuilderPage() {
     }
   };
 
-  const setBodyweight = (bi: number, ei: number, text: string) => updateExercise(bi, ei, { bodyweightAlternative: text || undefined });
-
   // Remember a bodyweight version in the library, so it's filled in next time.
   const rememberBodyweight = async (exercise: BlockExercise) => {
     if (!exercise.exerciseId) return;
@@ -184,6 +226,47 @@ export default function BuilderPage() {
     }
   };
 
+  const saveTemplate = async (block: Block) => {
+    const name = window.prompt("Name for this saved block", block.name)?.trim();
+    if (!name) return;
+    try {
+      const db = supabase();
+      const { data: auth } = await db.auth.getUser();
+      const { id: _id, ...rest } = block;
+      const { data, error } = await db
+        .from("block_templates")
+        .insert({ organization_id: GYM_ID, name, block: rest, created_by: auth.user?.id })
+        .select("id, name, block")
+        .single();
+      if (error) throw error;
+      setTemplates((t) => [...t, data as TemplateRow].sort((a, b) => a.name.localeCompare(b.name)));
+      setMsg({ ok: true, text: `Saved “${name}”. It’s under Saved blocks when you add a block.` });
+    } catch (e) {
+      setMsg({ ok: false, text: errorText(e) });
+    }
+  };
+
+  const archiveTemplate = async (t: TemplateRow) => {
+    if (!window.confirm(`Remove the saved block “${t.name}”? Workouts that use it keep their copy.`)) return;
+    const { error } = await supabase().from("block_templates").update({ archived_at: new Date().toISOString() }).eq("id", t.id);
+    if (error) setMsg({ ok: false, text: errorText(error) });
+    else setTemplates((list) => list.filter((x) => x.id !== t.id));
+  };
+
+  const openVersion = async (h: HistoryRow) => {
+    if (dirty && !window.confirm("Replace your unsaved changes with this version?")) return;
+    const { data, error } = await supabase().from("workout_versions").select("data").eq("id", h.id).single();
+    if (error || !data) {
+      setMsg({ ok: false, text: errorText(error ?? "Version not found") });
+      return;
+    }
+    setWorkout(data.data as Workout);
+    setSelected(0);
+    setDirty(true);
+    setPanel(phone ? null : "block");
+    setMsg({ ok: true, text: `Opened version ${h.version}. Publish to make it the latest version again.` });
+  };
+
   const save = async (publish: boolean) => {
     setBusy(true);
     setMsg(null);
@@ -193,6 +276,7 @@ export default function BuilderPage() {
         const r = await saveAndPublish(supabase(), w, workoutId, audience);
         setWorkoutId(r.workoutId);
         setVersion(r.version.version);
+        void loadHistory(r.workoutId);
         setMsg({ ok: true, text: `Published version ${r.version.version}. It’s ready to show on a TV from the coach page.` });
       } else {
         const id = await saveDraft(supabase(), w, audience, workoutId);
@@ -205,16 +289,6 @@ export default function BuilderPage() {
     }
     setBusy(false);
   };
-
-  // After the first save (or opening a copy), the address points at the saved workout.
-  useEffect(() => {
-    if (!workoutId) return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get("workout") !== workoutId) {
-      url.search = `?workout=${workoutId}`;
-      window.history.replaceState(null, "", url.toString());
-    }
-  }, [workoutId]);
 
   const preview = (speed: number) => {
     saveWorkout({ ...workout, name: workout.name || "Preview" });
@@ -238,371 +312,310 @@ export default function BuilderPage() {
 
   const block = workout.blocks[selected];
 
+  const blockList = (
+    <SortableList
+      className="block-list"
+      label="this block"
+      ids={workout.blocks.map((b) => b.id)}
+      onMove={(from, to) => {
+        setBlocks(moveItem(workout.blocks, from, to));
+        if (selected === from) setSelected(to);
+      }}
+    >
+      {(_id, i, handle) => {
+        const b = workout.blocks[i]!;
+        const rest = restAfterSec(workout, i);
+        const issues = warnings.filter((w) => w.blockIndex === i && w.level === "error").length;
+        return (
+          <>
+            <div className={i === selected && panel === "block" && !phone ? "block-item on" : "block-item"} style={{ borderLeftColor: b.color ?? blockColor(b.name) }}>
+              <DragHandle handle={handle} label={`Drag block ${i + 1}, ${b.name}`} />
+              <button className="block-open" onClick={() => openBlock(i)}>
+                <span className="bi-name">
+                  {i + 1}. {b.name || "Unnamed"}
+                  {issues > 0 && <span className="bi-issue"> · needs attention</span>}
+                </span>
+                <span className="bi-shape">
+                  {formatClock(blockDurationSec(b) * 1000)} · {shape(b)}
+                </span>
+                {b.type !== "rest" && <span className="bi-ex">{b.exercises.map((e) => e.name || "…").join(" · ")}</span>}
+              </button>
+            </div>
+            {rest > 0 && <div className="bi-rest">+ {formatDuration(rest)} rest</div>}
+          </>
+        );
+      }}
+    </SortableList>
+  );
+
+  const editor = block ? (
+    <BlockEditor
+      key={block.id}
+      block={block}
+      index={selected}
+      count={workout.blocks.length}
+      library={library}
+      audience={audience}
+      autoRest={workout.autoRestSec}
+      onChange={(patch) => updateBlock(selected, patch)}
+      onPick={(ei, e) => pickExercise(selected, ei, e)}
+      onCreate={(ei, name) => void createAndPick(selected, ei, name)}
+      onBodyweightDone={(e) => void rememberBodyweight(e)}
+      onMove={(to) => {
+        setBlocks(moveItem(workout.blocks, selected, to));
+        setSelected(to);
+      }}
+      onDuplicate={() => insertBlock({ ...block, id: newBlockId(), exercises: block.exercises.map((e) => ({ ...e })) }, selected + 1)}
+      onDelete={() => {
+        setBlocks(workout.blocks.filter((_, j) => j !== selected));
+        setSelected(Math.max(0, selected - 1));
+        if (phone) setPanel(null);
+      }}
+      onSaveTemplate={() => void saveTemplate(block)}
+    />
+  ) : null;
+
+  const addBlock = (
+    <AddBlock
+      templates={templates}
+      onPreset={(id) => insertBlock(blockFromPreset(id))}
+      onTemplate={(t) => insertBlock({ ...structuredClone(t.block), id: newBlockId() })}
+      onArchiveTemplate={(t) => void archiveTemplate(t)}
+    />
+  );
+
+  const details = (
+    <Details
+      summary={summary}
+      warnings={warnings}
+      onWarning={(i) => openBlock(i)}
+      canPreview={workout.blocks.length > 0}
+      onPreview={preview}
+      history={history}
+      currentVersion={version}
+      onOpenVersion={(h) => void openVersion(h)}
+    />
+  );
+
+  const headerControls = (
+    <>
+      <input
+        className="title-input"
+        aria-label="Workout name"
+        placeholder="Workout name"
+        value={workout.name}
+        onChange={(e) => edit((w) => ({ ...w, name: e.target.value }))}
+      />
+      <select
+        aria-label="Who it’s for"
+        value={audience}
+        onChange={(e) => {
+          setAudience(e.target.value as Audience);
+          setDirty(true);
+        }}
+      >
+        <option value="class">Gym class</option>
+        <option value="home">Home workout</option>
+      </select>
+      <span className="muted small">
+        {version ? `Version ${version}` : "Not published"}
+        {dirty ? " · unsaved" : ""}
+      </span>
+    </>
+  );
+
+  const saveButtons = (
+    <>
+      <button className="btn secondary" disabled={busy || !workout.name.trim()} onClick={() => save(false)}>
+        Save draft
+      </button>
+      <button className="btn" disabled={busy || errors.length > 0} onClick={() => save(true)} title={errors[0]?.message}>
+        {version ? "Publish new version" : "Publish"}
+      </button>
+    </>
+  );
+
+  /* ---------- Phone: one list, bottom sheets, sticky save bar ---------- */
+  if (phone) {
+    const sheetTitle =
+      panel === "add" ? "Add a block" : panel === "details" ? "Totals, warnings and versions" : block ? `Block ${selected + 1}` : "";
+    return (
+      <main className="builder phone">
+        <header className="builder-head">
+          <Link className="brand" href="/coach">
+            KAOSMT
+          </Link>
+          {headerControls}
+        </header>
+        <button className="phone-summary" onClick={() => setPanel("details")}>
+          <strong>{formatClock(summary.totalMs)}</strong> · {summary.workIntervals} intervals
+          {errors.length > 0 ? (
+            <span className="ps-errors"> · {errors.length} to fix</span>
+          ) : warnings.length > 0 ? (
+            <span className="ps-warn"> · {warnings.length} warning{warnings.length > 1 ? "s" : ""}</span>
+          ) : (
+            <span className="ok"> · ready</span>
+          )}
+          <span className="ps-more">Details ›</span>
+        </button>
+        {msg && <p className={msg.ok ? "ok builder-msg" : "error builder-msg"}>{msg.text}</p>}
+
+        {workout.blocks.length === 0 && <p className="muted">No blocks yet. Add one to start.</p>}
+        {blockList}
+        <button className="btn wide" onClick={() => setPanel("add")}>
+          + Add block
+        </button>
+
+        <div className="save-bar">{saveButtons}</div>
+
+        {panel === "add" && (
+          <Sheet title={sheetTitle} onClose={() => setPanel(null)}>
+            {addBlock}
+          </Sheet>
+        )}
+        {panel === "block" && editor && (
+          <Sheet title={sheetTitle} onClose={() => setPanel(null)}>
+            {editor}
+          </Sheet>
+        )}
+        {panel === "details" && (
+          <Sheet title={sheetTitle} onClose={() => setPanel(null)}>
+            {details}
+          </Sheet>
+        )}
+      </main>
+    );
+  }
+
+  /* ---------- Desktop: three columns ---------- */
   return (
     <main className="builder">
       <header className="builder-head">
         <Link className="brand" href="/coach">
           KAOSMT
         </Link>
-        <input
-          className="title-input"
-          aria-label="Workout name"
-          placeholder="Workout name"
-          value={workout.name}
-          onChange={(e) => edit((w) => ({ ...w, name: e.target.value }))}
-        />
-        <select
-          aria-label="Who it’s for"
-          value={audience}
-          onChange={(e) => {
-            setAudience(e.target.value as Audience);
-            setDirty(true);
-          }}
-        >
-          <option value="class">Gym class</option>
-          <option value="home">Home workout</option>
-        </select>
-        <span className="muted small">
-          {version ? `Version ${version}` : "Not published"}
-          {dirty ? " · unsaved changes" : ""}
-        </span>
-        <span className="head-actions">
-          <button className="btn secondary" disabled={busy || !workout.name.trim()} onClick={() => save(false)}>
-            Save draft
-          </button>
-          <button className="btn" disabled={busy || errors.length > 0} onClick={() => save(true)} title={errors[0]?.message}>
-            {version ? "Publish new version" : "Publish"}
-          </button>
-        </span>
+        {headerControls}
+        <span className="head-actions">{saveButtons}</span>
       </header>
       {msg && <p className={msg.ok ? "ok builder-msg" : "error builder-msg"}>{msg.text}</p>}
 
       <div className="builder-grid">
-        {/* Blocks */}
         <section className="col blocks-col">
           <h2>Blocks</h2>
-          <ol className="block-list">
-            {workout.blocks.map((b, i) => {
-              const rest = restAfterSec(workout, i);
-              return (
-                <li key={b.id}>
-                  <button
-                    className={i === selected && !adding ? "block-item on" : "block-item"}
-                    style={{ borderLeftColor: b.color ?? blockColor(b.name) }}
-                    onClick={() => {
-                      setSelected(i);
-                      setAdding(false);
-                    }}
-                  >
-                    <span className="bi-name">
-                      {i + 1}. {b.name || "Unnamed"}
-                    </span>
-                    <span className="bi-shape">
-                      {formatClock(blockDurationSec(b) * 1000)} · {shape(b)}
-                    </span>
-                    {b.type !== "rest" && <span className="bi-ex">{b.exercises.map((e) => e.name || "…").join(" · ")}</span>}
-                  </button>
-                  {rest > 0 && <div className="bi-rest">+ {formatDuration(rest)} rest</div>}
-                </li>
-              );
-            })}
-          </ol>
-          <button className="btn secondary wide" onClick={() => setAdding(true)}>
+          {blockList}
+          <button className="btn secondary wide" onClick={() => setPanel("add")}>
             + Add block
           </button>
         </section>
 
-        {/* Selected block, or the preset picker */}
         <section className="col edit-col">
-          {adding || !block ? (
+          {panel === "add" || !editor ? (
             <>
               <h2>Add a block</h2>
-              <p className="muted small">Pick a shape, then type the exercises.</p>
-              <div className="presets">
-                {BLOCK_PRESETS.map((p) => (
-                  <button key={p.id} className="preset" onClick={() => addBlock(p.id)}>
-                    <strong>{p.label}</strong>
-                    <span className="muted small">{p.hint}</span>
-                  </button>
-                ))}
-              </div>
+              {addBlock}
               {workout.blocks.length > 0 && (
-                <button className="link-btn" onClick={() => setAdding(false)}>
+                <button className="link-btn" onClick={() => setPanel("block")}>
                   Cancel
                 </button>
               )}
             </>
           ) : (
-            <BlockEditor
-              key={block.id}
-              block={block}
-              index={selected}
-              count={workout.blocks.length}
-              library={library}
-              audience={audience}
-              autoRest={workout.autoRestSec}
-              onChange={(patch) => updateBlock(selected, patch)}
-              onExercise={(ei, patch) => updateExercise(selected, ei, patch)}
-              onPick={(ei, e) => pickExercise(selected, ei, e)}
-              onCreate={(ei, name) => void createAndPick(selected, ei, name)}
-              onBodyweight={(ei, text) => setBodyweight(selected, ei, text)}
-              onBodyweightDone={(e) => void rememberBodyweight(e)}
-              onMove={(to) => {
-                setBlocks(moveItem(workout.blocks, selected, to));
-                setSelected(to);
-              }}
-              onDuplicate={() => {
-                const copy = { ...block, id: newBlockId(), exercises: block.exercises.map((e) => ({ ...e })) };
-                setBlocks([...workout.blocks.slice(0, selected + 1), copy, ...workout.blocks.slice(selected + 1)]);
-                setSelected(selected + 1);
-              }}
-              onDelete={() => {
-                setBlocks(workout.blocks.filter((_, j) => j !== selected));
-                setSelected(Math.max(0, selected - 1));
-              }}
-            />
+            editor
           )}
         </section>
 
-        {/* Totals, warnings, preview */}
-        <aside className="col side-col">
-          <div className="summary side-summary">
-            <div>
-              <strong>{formatClock(summary.totalMs)}</strong> total
-            </div>
-            <div>
-              <strong>{formatClock(summary.workMs)}</strong> work
-            </div>
-            <div>
-              <strong>{formatClock(summary.restMs)}</strong> rest
-            </div>
-            <div>
-              <strong>{summary.workIntervals}</strong> intervals
-            </div>
-          </div>
-          <p className="muted small">Equipment: {summary.equipment.length ? summary.equipment.join(", ") : "none"}</p>
-
-          {warnings.length > 0 ? (
-            <ul className="lint">
-              {warnings.map((w, i) => (
-                <li key={i} className={w.level}>
-                  {w.blockIndex !== undefined ? (
-                    <button
-                      className="link-btn"
-                      onClick={() => {
-                        setSelected(w.blockIndex!);
-                        setAdding(false);
-                      }}
-                    >
-                      {w.message}
-                    </button>
-                  ) : (
-                    w.message
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="ok small">Ready to publish.</p>
-          )}
-
-          <h2>Preview on TV</h2>
-          <p className="muted small">Opens the TV screen in another tab, sped up so you can check every transition.</p>
-          <button className="btn secondary" disabled={workout.blocks.length === 0} onClick={() => preview(10)}>
-            10× speed
-          </button>
-          <button className="btn secondary" disabled={workout.blocks.length === 0} onClick={() => preview(30)}>
-            30× speed
-          </button>
-          <button className="btn secondary" disabled={workout.blocks.length === 0} onClick={() => preview(1)}>
-            Real time
-          </button>
-
-          <h2>Other ways in</h2>
-          <p className="small">
-            <Link href="/paste">Paste a workout as text</Link>
-          </p>
-        </aside>
+        <aside className="col side-col">{details}</aside>
       </div>
     </main>
   );
 }
 
-function BlockEditor(props: {
-  block: Block;
-  index: number;
-  count: number;
-  library: ExerciseRow[];
-  audience: Audience;
-  autoRest?: number;
-  onChange: (patch: Partial<Block>) => void;
-  onExercise: (ei: number, patch: Partial<BlockExercise>) => void;
-  onPick: (ei: number, e: ExerciseRow) => void;
-  onCreate: (ei: number, name: string) => void;
-  onBodyweight: (ei: number, text: string) => void;
-  onBodyweightDone: (e: BlockExercise) => void;
-  onMove: (to: number) => void;
-  onDuplicate: () => void;
-  onDelete: () => void;
-}) {
-  const { block, index } = props;
-  const isRest = block.type === "rest";
-  const [focusLast, setFocusLast] = useState(false);
-
-  const setType = (type: BlockType) => {
-    if (type === "rest") props.onChange({ type, exercises: [], rounds: 1, name: block.name || "Rest" });
-    else props.onChange({ type, exercises: block.exercises.length ? block.exercises : [{ name: "" }] });
-  };
-
+function Details(props: {
+  summary: ReturnType<typeof summarize>;
+  warnings: WorkoutWarning[];
+  onWarning: (blockIndex: number) => void;
+  canPreview: boolean;
+  onPreview: (speed: number) => void;
+  history: HistoryRow[];
+  currentVersion: number | null;
+  onOpenVersion: (h: HistoryRow) => void;
+}): React.ReactElement {
+  const { summary, warnings } = props;
   return (
-    <>
-      <div className="edit-head">
-        <h2>Block {index + 1}</h2>
-        <span>
-          <button className="icon-btn" aria-label="Move block up" disabled={index === 0} onClick={() => props.onMove(index - 1)}>
-            ↑
-          </button>
-          <button className="icon-btn" aria-label="Move block down" disabled={index === props.count - 1} onClick={() => props.onMove(index + 1)}>
-            ↓
-          </button>
-          <button className="link-btn" onClick={props.onDuplicate}>
-            Duplicate
-          </button>{" "}
-          <button className="link-btn danger" onClick={props.onDelete}>
-            Delete
-          </button>
-        </span>
+    <div className="details">
+      <div className="summary side-summary">
+        <div>
+          <strong>{formatClock(summary.totalMs)}</strong> total
+        </div>
+        <div>
+          <strong>{formatClock(summary.workMs)}</strong> work
+        </div>
+        <div>
+          <strong>{formatClock(summary.restMs)}</strong> rest
+        </div>
+        <div>
+          <strong>{summary.workIntervals}</strong> intervals
+        </div>
       </div>
+      <p className="muted small">Equipment: {summary.equipment.length ? summary.equipment.join(", ") : "none"}</p>
 
-      <div className="form-grid">
-        <label className="field">
-          <span>Name</span>
-          <input
-            value={block.name}
-            onChange={(e) => props.onChange({ name: e.target.value, color: blockColor(isRest ? "rest" : e.target.value) })}
-          />
-        </label>
-        <label className="field">
-          <span>Type</span>
-          <select value={block.type} onChange={(e) => setType(e.target.value as BlockType)}>
-            <option value="intervals">Intervals</option>
-            <option value="rounds">Rounds</option>
-            <option value="rest">Rest</option>
-          </select>
-        </label>
-        <label className="field">
-          <span>{isRest ? "Rest length" : block.type === "rounds" ? "Round length" : "Work per exercise"}</span>
-          <DurationInput value={block.workSec} onChange={(sec) => sec !== undefined && props.onChange({ workSec: sec })} />
-        </label>
-        {!isRest && (
-          <>
-            <label className="field">
-              <span>Rounds</span>
-              <input
-                type="number"
-                min={1}
-                max={50}
-                value={block.rounds}
-                onChange={(e) => props.onChange({ rounds: Math.max(1, Math.min(50, Math.floor(Number(e.target.value)) || 1)) })}
-              />
-            </label>
-            <label className="field">
-              <span>Rest between rounds</span>
-              <DurationInput
-                allowEmpty
-                placeholder="none"
-                value={block.restBetweenRoundsSec}
-                onChange={(sec) => props.onChange({ restBetweenRoundsSec: sec || undefined })}
-              />
-            </label>
-            <label className="field">
-              <span>Rest after block</span>
-              {props.index === props.count - 1 ? (
-                <input disabled value="" placeholder="Last block: workout ends" />
+      {warnings.length > 0 ? (
+        <ul className="lint">
+          {warnings.map((w, i) => (
+            <li key={i} className={w.level}>
+              {w.blockIndex !== undefined ? (
+                <button className="link-btn" onClick={() => props.onWarning(w.blockIndex!)}>
+                  {w.message}
+                </button>
               ) : (
-                <DurationInput
-                  allowEmpty
-                  placeholder={props.autoRest ? `auto ${formatDuration(props.autoRest)}` : "none"}
-                  value={block.restAfterSec}
-                  onChange={(sec) => props.onChange({ restAfterSec: sec })}
-                />
+                w.message
               )}
-            </label>
-          </>
-        )}
-      </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="ok small">Ready to publish.</p>
+      )}
 
-      {!isRest && (
+      <h2>Preview on TV</h2>
+      <p className="muted small">Opens the TV screen in another tab, sped up so you can check every transition.</p>
+      <button className="btn secondary" disabled={!props.canPreview} onClick={() => props.onPreview(10)}>
+        10× speed
+      </button>
+      <button className="btn secondary" disabled={!props.canPreview} onClick={() => props.onPreview(30)}>
+        30× speed
+      </button>
+      <button className="btn secondary" disabled={!props.canPreview} onClick={() => props.onPreview(1)}>
+        Real time
+      </button>
+
+      {props.history.length > 0 && (
         <>
-          <h3>Exercises</h3>
-          <ol className="ex-list">
-            {block.exercises.map((e, ei) => {
-              const kb = isKettlebell(e);
-              const needsBw = kb && props.audience === "home" && !e.bodyweightAlternative?.trim();
-              return (
-                <li key={ei} className="ex-row">
-                  <div className="ex-main">
-                    <span className="ex-num">{ei + 1}</span>
-                    <ExercisePicker
-                      value={e.name}
-                      library={props.library}
-                      autoFocus={focusLast && ei === block.exercises.length - 1}
-                      onType={(name) =>
-                        props.onExercise(ei, { name, exerciseId: undefined, equipment: inferEquipment(name), bodyweightAlternative: undefined })
-                      }
-                      onPick={(x) => props.onPick(ei, x)}
-                      onCreate={(name) => props.onCreate(ei, name)}
-                    />
-                    <DurationInput
-                      label="Time for this exercise"
-                      allowEmpty
-                      placeholder={formatDuration(block.workSec)}
-                      value={e.workSec}
-                      onChange={(sec) => props.onExercise(ei, { workSec: sec })}
-                    />
-                    <button
-                      className="icon-btn"
-                      aria-label="Move exercise up"
-                      disabled={ei === 0}
-                      onClick={() => props.onChange({ exercises: moveItem(block.exercises, ei, ei - 1) })}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      className="icon-btn"
-                      aria-label="Remove exercise"
-                      onClick={() => props.onChange({ exercises: block.exercises.filter((_, k) => k !== ei) })}
-                    >
-                      ✕
-                    </button>
+          <h2>Versions</h2>
+          <ol className="versions">
+            {props.history.map((h) => (
+              <li key={h.id}>
+                <div>
+                  <strong>Version {h.version}</strong>
+                  {h.version === props.currentVersion && <span className="muted small"> · latest</span>}
+                  <div className="muted small">
+                    {new Date(h.published_at).toLocaleString()} · {h.published_by_email ?? "unknown"} · {formatClock(h.total_ms)}
                   </div>
-                  {kb && (
-                    <label className={needsBw ? "bw needs" : "bw"}>
-                      <span>Bodyweight version</span>
-                      <input
-                        value={e.bodyweightAlternative ?? ""}
-                        placeholder="e.g. Squat Jumps"
-                        onChange={(ev) => props.onBodyweight(ei, ev.target.value)}
-                        onBlur={() => props.onBodyweightDone(e)}
-                      />
-                    </label>
-                  )}
-                </li>
-              );
-            })}
+                </div>
+                <button className="link-btn small" onClick={() => props.onOpenVersion(h)}>
+                  Open
+                </button>
+              </li>
+            ))}
           </ol>
-          <button
-            className="btn secondary"
-            onClick={() => {
-              setFocusLast(true);
-              props.onChange({ exercises: [...block.exercises, { name: "" }] });
-            }}
-          >
-            + Add exercise
-          </button>
         </>
       )}
-    </>
+
+      <h2>Other ways in</h2>
+      <p className="small">
+        <Link href="/paste">Paste a workout as text</Link>
+      </p>
+    </div>
   );
 }
 

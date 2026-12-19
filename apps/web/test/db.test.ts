@@ -405,3 +405,42 @@ describe("home workouts", () => {
     expect(ok.data.version).toBe(1);
   });
 });
+
+describe("saved blocks and history", () => {
+  it("lets coaches save, list and archive block templates", async () => {
+    const block = { type: "intervals", name: "Core", exercises: [{ name: "Plank" }], workSec: 30, rounds: 2 };
+    const saved = await coach.db
+      .from("block_templates")
+      .insert({ organization_id: gymId, name: "Core finisher", block, created_by: coach.id })
+      .select("id")
+      .single();
+    expect(saved.error).toBeNull();
+    const listed = await admin.db.from("block_templates").select("name").eq("organization_id", gymId).is("archived_at", null);
+    expect(listed.data).toEqual([{ name: "Core finisher" }]);
+
+    const del = await coach.db.from("block_templates").delete().eq("id", saved.data!.id).select();
+    expect(del.data).toEqual([]);
+    const archived = await coach.db
+      .from("block_templates")
+      .update({ archived_at: new Date().toISOString() })
+      .eq("id", saved.data!.id)
+      .select("id");
+    expect(archived.data).toHaveLength(1);
+  });
+
+  it("keeps templates from members and TVs", async () => {
+    expect((await member.db.from("block_templates").select("id").eq("organization_id", gymId)).data).toEqual([]);
+    const add = await member.db
+      .from("block_templates")
+      .insert({ organization_id: gymId, name: "x", block: {}, created_by: member.id });
+    expect(add.error).not.toBeNull();
+  });
+
+  it("lists versions newest first with who published them, for staff only", async () => {
+    const { data, error } = await coach.db.rpc("workout_history", { p_workout_id: workoutId });
+    expect(error).toBeNull();
+    expect(data.map((v: { version: number }) => v.version)).toEqual([2, 1]);
+    expect(data[0].published_by_email).toBe(`coach-${run}@example.test`);
+    expect((await member.db.rpc("workout_history", { p_workout_id: workoutId })).data).toEqual([]);
+  });
+});

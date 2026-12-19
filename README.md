@@ -2,7 +2,7 @@
 
 Workout builder and gym TV timer for KAOSMT. Spec: "KAOSMT Workout System: Technical Spec v2".
 
-## What's here (weeks 1–2: engine and TV)
+## What's here
 
 - `packages/engine`: the timer engine in plain TypeScript, with no React. It turns blocks into a flat
   timeline, does the session maths (pause, skip, +30 s) and the audio cue schedule, and reads workouts
@@ -22,6 +22,21 @@ Workout builder and gym TV timer for KAOSMT. Spec: "KAOSMT Workout System: Techn
     Back twice to end.
   - `/paste`: new workout from text or JSON; `?workout=<id>` edits a saved one.
   - `/tv/local`: the TV with no network, using this browser's storage. `?speed=10` runs at 10× speed.
+
+### Weeks 3–4: the builder
+
+- `/builder`: build a workout from block shapes (4 × 60 s, A/B alternating, 5 × 3 min rounds, custom,
+  rest) or from the gym's saved blocks. Exercises come from the gym's library, kettlebell moves first;
+  typing a new name adds it. Drag the ⠿ handle to reorder blocks and exercises (mouse, finger after a
+  short press, or keyboard: Space, arrows, Space). Live totals and warnings, TV preview at 10×/30×,
+  save draft, publish, and a version list where any older version can be reopened. On a phone it is one
+  list with bottom sheets and a save bar. `?workout=<id>` edits, `?duplicate=<id>` copies.
+- The home rule: a home workout can't be published while a kettlebell move has no bodyweight version.
+  The builder blocks it and so does `publish_workout`. A bodyweight version typed once is remembered in
+  the library (`exercise_alternatives`). The seeded bodyweight versions are placeholders for coaches to
+  review.
+- Tables added: `exercises`, `exercise_alternatives`, `block_templates` (saved blocks; archived, never
+  deleted). `workout_history` lists versions with who published them.
 
 How commands work: the phone or TV runs the engine to work out the new state, then `session_command`
 stores it only if nobody else changed the session first. Two people pressing Next at once skip one
