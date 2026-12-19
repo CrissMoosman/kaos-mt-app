@@ -61,6 +61,14 @@ export interface Segment {
   restAfterBlock: boolean;
   startMs: number;
   durationMs: number;
+  /**
+   * Index in the compiled (base) timeline. Live changes such as an added rest
+   * renumber `index`; this stays put, so "+30 s" lands on the right segment.
+   * Undefined means the same as `index`.
+   */
+  baseIndex?: number;
+  /** A rest the coach added during the class. */
+  inserted?: boolean;
 }
 
 export interface Timeline {

@@ -18,6 +18,7 @@ export type WorkoutRow = {
   draft: Workout;
   current_version: number | null;
   updated_at: string;
+  pinned: boolean;
 };
 
 export type VersionRow = {
@@ -42,7 +43,17 @@ export type SessionRow = {
   updated_at: string;
 };
 
-export type DisplayRow = { id: string; room_id: string; name: string; paired_at: string };
+export type DisplayRow = {
+  id: string;
+  room_id: string;
+  name: string;
+  paired_at: string;
+  /** The one TV in the room that rings the bells. */
+  plays_audio: boolean;
+  /** Last heartbeat from the TV; null if it never reported in. */
+  last_seen_at: string | null;
+  audio_armed: boolean;
+};
 
 export type CommandResult =
   | { ok: true; session: SessionRow }

@@ -19,8 +19,13 @@ export interface SessionState {
   pausedTotalMs: number;
   /** Net time jumped by next / previous / restart, in ms. */
   offsetMs: number;
-  /** Extra ms added to a segment, by segment index. */
+  /** Extra ms added to a segment, by base segment index. */
   extensions: Record<number, number>;
+  /**
+   * Rests the coach added during the class: ms of rest after the base segment
+   * with this index. Missing in sessions saved before it existed.
+   */
+  insertedRests?: Record<number, number>;
   muted: boolean;
   /** Bumps on every accepted command; a command sent with an older seq is rejected. */
   seq: number;
@@ -34,6 +39,7 @@ export type Command =
   | { type: "previous" }
   | { type: "restartBlock" }
   | { type: "extend"; sec: number }
+  | { type: "insertRest"; sec: number }
   | { type: "mute"; muted?: boolean }
   | { type: "end" };
 
@@ -45,22 +51,54 @@ export function newSession(): SessionState {
     pausedTotalMs: 0,
     offsetMs: 0,
     extensions: {},
+    insertedRests: {},
     muted: false,
     seq: 0,
   };
 }
 
-/** The timeline with live "+30 s" extensions applied; later segments shift. */
-export function effectiveTimeline(base: Timeline, extensions: Record<number, number>): Timeline {
-  if (Object.keys(extensions).length === 0) return base;
+/**
+ * The timeline with live changes applied: "+30 s" extensions lengthen a
+ * segment, and added rests become new segments. Later segments shift.
+ */
+export function effectiveTimeline(
+  base: Timeline,
+  extensions: Record<number, number>,
+  insertedRests: Record<number, number> = {},
+): Timeline {
+  if (Object.keys(extensions).length === 0 && Object.keys(insertedRests).length === 0) return base;
   let t = 0;
-  const segments = base.segments.map((s) => {
+  const segments: Segment[] = [];
+  for (const s of base.segments) {
     const durationMs = s.durationMs + (extensions[s.index] ?? 0);
-    const seg = { ...s, startMs: t, durationMs };
+    segments.push({ ...s, index: segments.length, baseIndex: s.index, startMs: t, durationMs });
     t += durationMs;
-    return seg;
-  });
+    const rest = insertedRests[s.index] ?? 0;
+    if (rest > 0) {
+      segments.push({
+        index: segments.length,
+        baseIndex: s.index,
+        inserted: true,
+        kind: "rest",
+        label: "Rest",
+        blockIndex: s.blockIndex,
+        blockName: s.blockName,
+        round: s.round,
+        rounds: s.rounds,
+        exerciseIndex: -1,
+        restAfterBlock: s.restAfterBlock,
+        startMs: t,
+        durationMs: rest,
+      });
+      t += rest;
+    }
+  }
   return { segments, totalMs: t };
+}
+
+/** Shorthand for `effectiveTimeline` with a session's live changes. */
+export function liveTimeline(base: Timeline, state: SessionState): Timeline {
+  return effectiveTimeline(base, state.extensions, state.insertedRests);
 }
 
 export function elapsedMs(state: SessionState, now: number): number {
@@ -143,6 +181,9 @@ export type ApplyResult =
   | { ok: true; state: SessionState }
   | { ok: false; state: SessionState; reason: "stale" | "invalid" };
 
+/** Live extensions and added rests: whole seconds, up to 10 minutes. */
+const validSec = (sec: number) => Number.isFinite(sec) && sec > 0 && sec <= 600;
+
 /** Within this much of a segment's start, "previous" goes back one more segment. */
 const PREVIOUS_GRACE_MS = 3000;
 
@@ -167,11 +208,21 @@ export function apply(
   const reject = (): ApplyResult => ({ ok: false, state, reason: "invalid" });
 
   const live = state.status === "running" || state.status === "paused";
-  const timeline = effectiveTimeline(base, state.extensions);
+  const timeline = liveTimeline(base, state);
   const elapsed = elapsedMs(state, now);
   const current = segmentAt(timeline, elapsed);
   const jumpTo = (targetMs: number) =>
     accept({ offsetMs: state.offsetMs + (Math.max(0, targetMs) - elapsed) });
+
+  // Adds time to the segment on screen, wherever its length is stored.
+  const lengthen = (seg: Segment, ms: number): ApplyResult => {
+    const key = seg.baseIndex ?? seg.index;
+    if (seg.inserted) {
+      const rests = state.insertedRests ?? {};
+      return accept({ insertedRests: { ...rests, [key]: (rests[key] ?? 0) + ms } });
+    }
+    return accept({ extensions: { ...state.extensions, [key]: (state.extensions[key] ?? 0) + ms } });
+  };
 
   switch (command.type) {
     case "start":
@@ -215,10 +266,18 @@ export function apply(
       return jumpTo((first ?? current).startMs);
     }
 
-    case "extend": {
-      if (!live || !current || !(command.sec > 0)) return reject();
-      const extra = (state.extensions[current.index] ?? 0) + command.sec * 1000;
-      return accept({ extensions: { ...state.extensions, [current.index]: extra } });
+    case "extend":
+      if (!live || !current || !validSec(command.sec)) return reject();
+      return lengthen(current, command.sec * 1000);
+
+    case "insertRest": {
+      if (!live || !current || !validSec(command.sec)) return reject();
+      // Already resting: make this rest longer instead of stacking another.
+      if (current.kind === "rest") return lengthen(current, command.sec * 1000);
+      // Otherwise rest once the current exercise ends.
+      const key = current.baseIndex ?? current.index;
+      const rests = state.insertedRests ?? {};
+      return accept({ insertedRests: { ...rests, [key]: (rests[key] ?? 0) + command.sec * 1000 } });
     }
 
     case "mute":

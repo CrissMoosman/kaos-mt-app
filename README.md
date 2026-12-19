@@ -38,6 +38,21 @@ Workout builder and gym TV timer for KAOSMT. Spec: "KAOSMT Workout System: Techn
 - Tables added: `exercises`, `exercise_alternatives`, `block_templates` (saved blocks; archived, never
   deleted). `workout_history` lists versions with who published them.
 
+### Week 5: phone remote and rooms
+
+- `/remote`: the coach's phone during class. Today screen: pick the room, then a pinned or recent class
+  workout, then Start. Live: the TV mirrored (exercise, countdown, up next, time left), a big
+  Pause/Resume, Next and +30 s; More has Back, Restart block, Add rest, Mute and a hold-to-end button.
+  It shows whether it's connected and whether the room's TVs are on with sound armed, and keeps the
+  phone's screen awake. Sign-in once per phone (`/login?next=/remote`).
+- Rooms: admins add and rename rooms on the coach page. Each room has exactly one sound TV (the first
+  one paired, or the one a coach picks); the others stay silent so bells don't echo.
+- TVs report in every 15 s (`display_heartbeat`) with whether their sound is armed, and show
+  "Connection lost · still running" when they can't reach the server.
+- Pinned workouts (☆ on the coach page) come first on the remote.
+- The engine has "add rest": during work it adds a rest after the current exercise; during rest it
+  makes that rest longer.
+
 How commands work: the phone or TV runs the engine to work out the new state, then `session_command`
 stores it only if nobody else changed the session first. Two people pressing Next at once skip one
 segment, not two.

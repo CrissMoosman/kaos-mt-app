@@ -6,6 +6,7 @@ import {
   cueSchedule,
   cuesBetween,
   effectiveTimeline,
+  liveTimeline,
   newSession,
   parseWorkoutText,
   position,
@@ -25,7 +26,7 @@ function run(state: SessionState, command: Command, now: number, timeline: Timel
 }
 
 const pos = (state: SessionState, now: number) =>
-  position(effectiveTimeline(base, state.extensions), state, now);
+  position(liveTimeline(base, state), state, now);
 
 describe("timing", () => {
   it("acceptance test 3: no drift; position is exact at any time", () => {
@@ -155,5 +156,55 @@ describe("audio cues", () => {
     const warnings = cues.filter((c) => c.kind === "warning").map((c) => c.atMs);
     expect(warnings).toContain(50_000); // first 60 s interval
     expect(warnings).toHaveLength(12 + 5 + 12); // 12 cardio, 5 rests, 12 core (30 s)
+  });
+});
+
+describe("add rest", () => {
+  it("during work: rests once the exercise ends, and everything after moves", () => {
+    let s = run(newSession(), { type: "start" }, T0);
+    const now = T0 + 20_000; // first exercise, 40 s left
+    s = run(s, { type: "insertRest", sec: 30 }, now);
+
+    expect(pos(s, now).segment?.label).toBe("Punching Jacks"); // still on the exercise
+    expect(pos(s, now).next?.kind).toBe("rest");
+    const rest = pos(s, T0 + 60_000 + 5_000);
+    expect(rest.segment?.kind).toBe("rest");
+    expect(rest.segment?.inserted).toBe(true);
+    expect(rest.segmentRemainingMs).toBe(25_000);
+    // The second exercise now starts at 1:30 instead of 1:00.
+    expect(pos(s, T0 + 90_000).segment?.exerciseIndex).toBe(1);
+    expect(liveTimeline(base, s).totalMs).toBe(base.totalMs + 30_000);
+  });
+
+  it("during rest: makes that rest longer instead of adding another", () => {
+    let s = run(newSession(), { type: "start" }, T0);
+    const now = T0 + 4 * MIN + 20_000; // the first rest
+    s = run(s, { type: "insertRest", sec: 30 }, now);
+    expect(Object.keys(s.insertedRests ?? {})).toHaveLength(0);
+    expect(pos(s, now).segmentRemainingMs).toBe(70_000);
+  });
+
+  it("+30 s on an added rest lengthens that rest, not the exercise before it", () => {
+    let s = run(newSession(), { type: "start" }, T0);
+    s = run(s, { type: "insertRest", sec: 30 }, T0 + 20_000);
+    const inRest = T0 + 65_000;
+    s = run(s, { type: "extend", sec: 30 }, inRest);
+    expect(pos(s, inRest).segmentRemainingMs).toBe(55_000);
+    expect(s.extensions).toEqual({});
+    // And +30 s on a later exercise still finds the right one after renumbering.
+    const second = T0 + 2 * MIN + 10_000;
+    expect(pos(s, second).segment?.exerciseIndex).toBe(1);
+    s = run(s, { type: "extend", sec: 30 }, second);
+    expect(pos(s, second).segmentRemainingMs).toBe(50_000 + 30_000);
+  });
+
+  it("rejects silly lengths and works on sessions saved before added rests existed", () => {
+    const started = run(newSession(), { type: "start" }, T0);
+    expect(apply(base, started, { type: "insertRest", sec: 0 }, T0 + 1000).ok).toBe(false);
+    expect(apply(base, started, { type: "insertRest", sec: 3600 }, T0 + 1000).ok).toBe(false);
+    const { insertedRests: _, ...old } = started;
+    const r = apply(base, old as SessionState, { type: "insertRest", sec: 60 }, T0 + 1000);
+    expect(r.ok).toBe(true);
+    expect(liveTimeline(base, r.state).totalMs).toBe(base.totalMs + 60_000);
   });
 });

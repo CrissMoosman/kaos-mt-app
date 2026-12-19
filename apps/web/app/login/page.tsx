@@ -40,7 +40,7 @@ export default function LoginPage() {
     setError(null);
     const { error } = await supabase().auth.signInWithOtp({
       email: email.trim(),
-      options: { emailRedirectTo: `${window.location.origin}/coach` },
+      options: { emailRedirectTo: `${window.location.origin}${afterSignIn()}` },
     });
     setBusy(false);
     if (error) setError(errorText(error));
@@ -81,4 +81,10 @@ export default function LoginPage() {
       )}
     </main>
   );
+}
+
+/** Where the sign-in link leads: `?next=/remote` from the remote, else the coach page. */
+function afterSignIn(): string {
+  const next = new URLSearchParams(window.location.search).get("next") ?? "";
+  return /^\/[a-z]/i.test(next) && !next.startsWith("//") ? next : "/coach";
 }

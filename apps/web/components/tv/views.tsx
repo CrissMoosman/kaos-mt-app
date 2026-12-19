@@ -221,10 +221,14 @@ export function Done(props: {
   ended: boolean;
   onReset?: () => void;
   waitingText?: string;
+  banner?: string | null;
 }) {
   return (
     <div className="tv tv-done">
-      <TopBar left={<span className="brand">KAOSMT</span>} right={props.workout.name} />
+      <TopBar
+        left={<span className="brand">KAOSMT</span>}
+        right={props.banner ? `${props.banner}  ·  ${props.workout.name}` : props.workout.name}
+      />
       <div className="done-body">
         <div className="done-title">{props.ended ? "Workout ended" : "Workout complete"}</div>
         <div className="done-meta">

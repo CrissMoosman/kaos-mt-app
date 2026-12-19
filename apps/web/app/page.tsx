@@ -11,6 +11,10 @@ export default function Home() {
           <span className="muted"> sign in, save workouts, pair TVs and put a workout on a room’s TV</span>
         </li>
         <li>
+          <Link href="/remote">Phone remote</Link>
+          <span className="muted"> for the coach during class: pick a workout, start it, pause, skip, add time</span>
+        </li>
+        <li>
           <Link href="/tv">TV screen</Link>
           <span className="muted"> open this on the gym TV; it shows a pairing code the first time</span>
         </li>

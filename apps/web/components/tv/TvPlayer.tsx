@@ -6,7 +6,7 @@ import {
   compile,
   cueSchedule,
   cuesBetween,
-  effectiveTimeline,
+  liveTimeline,
   elapsedMs,
   position,
   summarize,
@@ -43,6 +43,8 @@ export type TvPlayerProps = {
   onReset?: () => void;
   /** Extra text for the top bar, such as the room name. */
   lobbyStartLabel?: string;
+  /** Another TV in the room rings the bells; this one stays quiet. */
+  silent?: boolean;
 };
 
 /**
@@ -64,12 +66,14 @@ export function TvPlayer(props: TvPlayerProps) {
   clockRef.current = clock;
   const speedRef = useRef(speed);
   speedRef.current = speed;
+  const silentRef = useRef(props.silent ?? false);
+  silentRef.current = props.silent ?? false;
   const lastElapsed = useRef<number | null>(null);
   const lastOffset = useRef(session.offsetMs);
   const backPressedAt = useRef(0);
 
   const base = useMemo(() => compile(workout, { prepSec: PREP_SEC }), [workout]);
-  const timeline = useMemo(() => effectiveTimeline(base, session.extensions), [base, session.extensions]);
+  const timeline = useMemo(() => liveTimeline(base, session), [base, session.extensions, session.insertedRests]);
   const cues = useMemo(() => cueSchedule(timeline), [timeline]);
   const summary = useMemo(() => summarize(workout), [workout]);
   const cuesRef = useRef(cues);
@@ -92,7 +96,7 @@ export function TvPlayer(props: TvPlayerProps) {
         const last = lastElapsed.current;
         // A large gap means a reload or a stall: don't replay old cues.
         if (last !== null && e > last && e - last < 1500 * speedRef.current) {
-          if (!s.muted) for (const cue of cuesBetween(cuesRef.current, last, e)) playCue(cue.kind);
+          if (!s.muted && !silentRef.current) for (const cue of cuesBetween(cuesRef.current, last, e)) playCue(cue.kind);
         }
         lastElapsed.current = e;
       } else {
@@ -165,7 +169,7 @@ export function TvPlayer(props: TvPlayerProps) {
           setSoundOn(armAudio());
         } else handled = false;
       } else if (code === K.ok || code === K.space) {
-        if (!isAudioArmed()) {
+        if (!isAudioArmed() && !silentRef.current) {
           setSoundOn(armAudio());
           flash("Sound on");
         } else {
@@ -204,7 +208,7 @@ export function TvPlayer(props: TvPlayerProps) {
     );
   }
   if (session.status === "ended" || pos.done || !pos.segment) {
-    return <Done workout={workout} summary={summary} ended={session.status === "ended"} onReset={onReset} />;
+    return <Done workout={workout} summary={summary} ended={session.status === "ended"} onReset={onReset} banner={banner} />;
   }
 
   return (
@@ -214,8 +218,8 @@ export function TvPlayer(props: TvPlayerProps) {
       pos={pos}
       segment={pos.segment}
       paused={session.status === "paused"}
-      muted={session.muted}
-      soundOn={soundOn}
+      muted={session.muted && !props.silent}
+      soundOn={soundOn || !!props.silent}
       notice={notice}
       banner={banner}
     />

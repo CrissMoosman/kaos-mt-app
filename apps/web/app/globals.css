@@ -1322,3 +1322,284 @@ li.dragging .ex-row {
 .sheet select {
   font-size: 16px;
 }
+
+/* ---------- Coach page: TV status and pins ---------- */
+
+.tv-admin li {
+  padding: 4px 0;
+}
+
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #555;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
+.dot.on {
+  background: #3ecf8e;
+}
+
+.pin {
+  background: none;
+  border: 0;
+  color: var(--dim);
+  font-size: 18px;
+  cursor: pointer;
+  padding: 0 2px;
+  vertical-align: -1px;
+}
+
+.pin.on {
+  color: #f6c443;
+}
+
+/* ---------- Phone remote ---------- */
+
+.remote {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 10px 14px calc(24px + env(safe-area-inset-bottom));
+  min-height: 100vh;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.remote-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 0 8px;
+}
+
+.remote-head select {
+  background: #111;
+  color: var(--ink);
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: 600 16px var(--font);
+  max-width: 65%;
+}
+
+.remote h2 {
+  font-size: 18px;
+  margin: 18px 0 8px;
+}
+
+.remote h3 {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+  margin: 14px 0 6px;
+}
+
+.status-line {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.pill {
+  font-size: 12.5px;
+  border-radius: 999px;
+  padding: 4px 10px;
+  margin: 0 6px 6px 0;
+  background: #1c1c1c;
+  color: var(--dim);
+}
+
+.pill.ok {
+  background: rgba(62, 207, 142, 0.14);
+  color: #7ee2a8;
+}
+
+.pill.warn {
+  background: rgba(246, 192, 143, 0.14);
+  color: #f6c08f;
+}
+
+.pill.bad {
+  background: rgba(255, 138, 138, 0.16);
+  color: #ff8a8a;
+}
+
+.today-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.today-workout {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: #111;
+  border: 1px solid #222;
+  border-radius: 12px;
+  color: var(--ink);
+  padding: 14px 16px;
+  margin-bottom: 8px;
+  font: 16px var(--font);
+  cursor: pointer;
+}
+
+.today-workout:disabled {
+  opacity: 0.6;
+}
+
+.tw-name {
+  display: block;
+  font-weight: 600;
+}
+
+.tw-meta {
+  display: block;
+  color: var(--dim);
+  font-size: 13px;
+  margin-top: 3px;
+}
+
+.mirror {
+  border: 1px solid #262626;
+  border-radius: 16px;
+  padding: 16px;
+  margin-bottom: 14px;
+  text-align: center;
+  background: #0d0d0d;
+}
+
+.mirror.final .m-clock {
+  color: #ffd166;
+}
+
+.m-top {
+  color: var(--dim);
+  font-size: 14px;
+}
+
+.m-label {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 6px 0 2px;
+  overflow-wrap: anywhere;
+}
+
+.m-clock {
+  font-size: 64px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.05;
+}
+
+.m-next {
+  font-size: 16px;
+  margin-top: 6px;
+}
+
+.m-meta {
+  color: var(--dim);
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.m-progress {
+  height: 5px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
+  margin-top: 12px;
+  overflow: hidden;
+}
+
+.m-progress span {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+}
+
+.big-btn {
+  display: block;
+  width: 100%;
+  min-height: 96px;
+  border: 0;
+  border-radius: 18px;
+  background: #f2994a;
+  color: #000;
+  font: 800 30px var(--font);
+  margin-bottom: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.big-btn.go {
+  background: #3ecf8e;
+}
+
+.big-btn:active,
+.mid-btn:active {
+  transform: scale(0.98);
+}
+
+.btn-row,
+.more-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-gap: 10px;
+  margin-bottom: 10px;
+}
+
+.mid-btn {
+  min-height: 68px;
+  border: 0;
+  border-radius: 14px;
+  background: #222;
+  color: var(--ink);
+  font: 700 19px var(--font);
+  cursor: pointer;
+  touch-action: manipulation;
+  position: relative;
+  overflow: hidden;
+}
+
+.more-grid .mid-btn {
+  min-height: 56px;
+  font-size: 16px;
+}
+
+.mid-btn.hold {
+  background: #3a1214;
+  color: #ff8a8a;
+}
+
+.hold-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: var(--red);
+}
+
+.mid-btn.holding .hold-fill {
+  width: 100%;
+  transition: width var(--hold-ms, 1200ms) linear;
+}
+
+.hold-text {
+  position: relative;
+}
+
+.mid-btn.holding {
+  color: #fff;
+}
+
+.remote .btn.wide {
+  width: 100%;
+  margin: 0 0 10px;
+}

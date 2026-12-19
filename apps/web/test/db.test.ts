@@ -444,3 +444,85 @@ describe("saved blocks and history", () => {
     expect((await member.db.rpc("workout_history", { p_workout_id: workoutId })).data).toEqual([]);
   });
 });
+
+describe("rooms and sound TVs", () => {
+  let bagRoom = "";
+  let tvA: { db: SupabaseClient; id: string };
+  let tvB: { db: SupabaseClient; id: string };
+  let displayA = "";
+  let displayB = "";
+
+  async function pair(t: { db: SupabaseClient }, name: string): Promise<string> {
+    const code = (await t.db.rpc("display_status")).data.code as string;
+    const { data, error } = await admin.db.rpc("pair_display", { p_code: code, p_room_id: bagRoom, p_name: name });
+    if (error) throw error;
+    return data.id as string;
+  }
+
+  afterAll(async () => {
+    for (const t of [tvA, tvB]) if (t) await service.auth.admin.deleteUser(t.id);
+  });
+
+  it("lets an admin add a room, with names unique in the gym", async () => {
+    const add = await admin.db.from("rooms").insert({ organization_id: gymId, name: "Bag area" }).select("id").single();
+    expect(add.error).toBeNull();
+    bagRoom = add.data!.id;
+    const dup = await admin.db.from("rooms").insert({ organization_id: gymId, name: " bag AREA " });
+    expect(dup.error).not.toBeNull();
+    const byCoach = await coach.db.from("rooms").insert({ organization_id: gymId, name: "Coach room" });
+    expect(byCoach.error).not.toBeNull();
+  });
+
+  it("makes the first TV in a room the sound TV, and not the second", async () => {
+    [tvA, tvB] = await Promise.all([tv(), tv()]);
+    displayA = await pair(tvA, "Left TV");
+    displayB = await pair(tvB, "Right TV");
+    const { data } = await coach.db.from("displays").select("id, plays_audio").eq("room_id", bagRoom).order("paired_at");
+    expect(data).toEqual([
+      { id: displayA, plays_audio: true },
+      { id: displayB, plays_audio: false },
+    ]);
+    expect((await tvB.db.rpc("display_status")).data.playsAudio).toBe(false);
+  });
+
+  it("records a TV's heartbeat and tells it whether it plays sound", async () => {
+    const { data } = await tvA.db.rpc("display_heartbeat", { p_audio_armed: true });
+    expect(data).toMatchObject({ paired: true, displayId: displayA, playsAudio: true });
+    const row = await coach.db.from("displays").select("last_seen_at, audio_armed").eq("id", displayA).single();
+    expect(row.data?.audio_armed).toBe(true);
+    expect(Date.now() - new Date(row.data!.last_seen_at).getTime()).toBeLessThan(10_000);
+    expect((await stranger.db.rpc("display_heartbeat", { p_audio_armed: true })).data).toEqual({ paired: false });
+  });
+
+  it("lets a coach move the sound to another TV, but not a member", async () => {
+    expect((await member.db.rpc("set_audio_display", { p_display_id: displayB })).error).not.toBeNull();
+    expect((await coach.db.rpc("set_audio_display", { p_display_id: displayB })).error).toBeNull();
+    const { data } = await coach.db.from("displays").select("id, plays_audio").eq("room_id", bagRoom).order("paired_at");
+    expect(data!.map((d) => d.plays_audio)).toEqual([false, true]);
+    expect((await tvB.db.rpc("display_heartbeat", { p_audio_armed: false })).data.playsAudio).toBe(true);
+  });
+
+  it("lets an admin rename a TV but not fake its status or sound", async () => {
+    await admin.db
+      .from("displays")
+      .update({ name: "Left wall TV", plays_audio: true, audio_armed: true, last_seen_at: "2000-01-01T00:00:00Z" })
+      .eq("id", displayA);
+    const { data } = await admin.db.from("displays").select("name, plays_audio, last_seen_at").eq("id", displayA).single();
+    expect(data?.name).toBe("Left wall TV");
+    expect(data?.plays_audio).toBe(false);
+    expect(data?.last_seen_at.startsWith("2000")).toBe(false);
+  });
+
+  it("hands the sound to the remaining TV when the sound TV is removed", async () => {
+    expect((await admin.db.rpc("revoke_display", { p_display_id: displayB })).error).toBeNull();
+    const { data } = await coach.db.from("displays").select("id, plays_audio").eq("room_id", bagRoom);
+    expect(data).toEqual([{ id: displayA, plays_audio: true }]);
+  });
+
+  it("lets coaches pin workouts, not members", async () => {
+    const pin = await coach.db.from("workouts").update({ pinned: true }).eq("id", workoutId).select("pinned");
+    expect(pin.data).toEqual([{ pinned: true }]);
+    const byMember = await member.db.from("workouts").update({ pinned: false }).eq("id", workoutId).select("pinned");
+    expect(byMember.data).toEqual([]);
+  });
+});

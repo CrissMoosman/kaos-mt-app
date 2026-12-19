@@ -14,7 +14,7 @@ type Status =
   | { kind: "connecting" }
   | { kind: "offline"; message: string }
   | { kind: "unpaired"; code: string }
-  | { kind: "paired"; roomId: string; roomName: string; displayName: string };
+  | { kind: "paired"; roomId: string; roomName: string; displayName: string; playsAudio: boolean };
 
 /** How often an unpaired TV checks whether it has been paired. */
 const PAIR_POLL_MS = 3000;
@@ -22,6 +22,8 @@ const PAIR_POLL_MS = 3000;
 const REFRESH_MS = 30_000;
 /** Re-sync with the server clock this often; TV clocks drift. */
 const CLOCK_SYNC_MS = 10 * 60_000;
+/** Tell the server this TV is on (and whether its sound is armed) this often. */
+const HEARTBEAT_MS = 15_000;
 
 /**
  * The gym TV. It signs in anonymously, shows a pairing code until an admin
@@ -33,6 +35,10 @@ export default function TvPage() {
   const [session, setSession] = useState<SessionRow | null>(null);
   const [workout, setWorkout] = useState<Workout | null>(null);
   const [soundOn, setSoundOn] = useState(false);
+  /** Only the room's sound TV rings the bells. */
+  const [playsAudio, setPlaysAudio] = useState(true);
+  const [channelUp, setChannelUp] = useState(true);
+  const [serverUp, setServerUp] = useState(true);
   const clock = useRef<() => number>(() => Date.now());
   const sessionRef = useRef<SessionRow | null>(null);
   sessionRef.current = session;
@@ -43,7 +49,13 @@ export default function TvPage() {
     const { data, error } = await supabase().rpc("display_status");
     if (error) throw error;
     if (data.paired) {
-      return { kind: "paired", roomId: data.roomId, roomName: data.roomName, displayName: data.displayName };
+      return {
+        kind: "paired",
+        roomId: data.roomId,
+        roomName: data.roomName,
+        displayName: data.displayName,
+        playsAudio: data.playsAudio !== false,
+      };
     }
     return { kind: "unpaired", code: data.code };
   }, []);
@@ -101,6 +113,47 @@ export default function TvPage() {
   }, [status.kind, checkStatus]);
 
   const roomId = status.kind === "paired" ? status.roomId : null;
+  const statusPlaysAudio = status.kind === "paired" ? status.playsAudio : true;
+
+  // Report in: the coach's phone shows whether the TV is on and its sound armed,
+  // and the answer says whether this TV is the room's sound TV.
+  useEffect(() => {
+    setPlaysAudio(statusPlaysAudio);
+    if (!roomId) return;
+    let stopped = false;
+    const beat = async () => {
+      try {
+        const { data, error } = await supabase().rpc("display_heartbeat", { p_audio_armed: isAudioArmed() });
+        if (error) throw error;
+        if (stopped) return;
+        setServerUp(true);
+        if (data?.paired) setPlaysAudio(data.playsAudio !== false);
+      } catch {
+        if (!stopped) setServerUp(false);
+      }
+    };
+    void beat();
+    const timer = window.setInterval(() => void beat(), HEARTBEAT_MS);
+    // Pressing OK arms the sound: tell the phone straight away.
+    let soon: number | undefined;
+    const onKey = () => {
+      window.clearTimeout(soon);
+      soon = window.setTimeout(() => void beat(), 400);
+    };
+    window.addEventListener("keydown", onKey);
+    const online = () => void beat();
+    const offline = () => setServerUp(false);
+    window.addEventListener("online", online);
+    window.addEventListener("offline", offline);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      window.clearTimeout(soon);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("online", online);
+      window.removeEventListener("offline", offline);
+    };
+  }, [roomId, statusPlaysAudio]);
 
   const showSession = useCallback(async (row: SessionRow) => {
     const current = sessionRef.current;
@@ -164,7 +217,12 @@ export default function TvPage() {
         })
         .subscribe((s) => {
           // Catch up on anything missed while connecting or after a dropout.
-          if (s === "SUBSCRIBED") void loadRoomSession();
+          if (s === "SUBSCRIBED") {
+            setChannelUp(true);
+            void loadRoomSession();
+          } else if (s === "CHANNEL_ERROR" || s === "TIMED_OUT" || s === "CLOSED") {
+            setChannelUp(false);
+          }
         });
     })();
     const timer = window.setInterval(() => void loadRoomSession(), REFRESH_MS);
@@ -218,6 +276,7 @@ export default function TvPage() {
   }, [ready]);
 
   const now = useCallback(() => clock.current(), []);
+  const connectionLost = status.kind === "paired" && !(channelUp && serverUp);
 
   if (ready) {
     return (
@@ -227,6 +286,8 @@ export default function TvPage() {
         session={session.state}
         clock={now}
         commit={commit}
+        silent={!playsAudio}
+        banner={connectionLost ? "⚠ Connection lost · still running" : null}
         lobbyStartLabel="Press OK to start, or start from the coach’s phone"
       />
     );
@@ -262,9 +323,14 @@ export default function TvPage() {
           <>
             <div className="wait-title">{status.roomName}</div>
             <div className="done-meta">Waiting for a workout from the coach</div>
-            <div className={soundOn ? "sound-state on" : "sound-state"}>
-              {soundOn ? "Sound on" : "Press OK to turn on sound"}
-            </div>
+            {playsAudio ? (
+              <div className={soundOn ? "sound-state on" : "sound-state"}>
+                {soundOn ? "Sound on" : "Press OK to turn on sound"}
+              </div>
+            ) : (
+              <div className="sound-state on">Another TV in this room plays the sound</div>
+            )}
+            {connectionLost && <div className="sound-state">⚠ Connection lost · reconnecting</div>}
           </>
         )}
       </div>
@@ -276,7 +342,9 @@ function sameStatus(a: Status, b: Status): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === "unpaired" && b.kind === "unpaired") return a.code === b.code;
   if (a.kind === "paired" && b.kind === "paired") {
-    return a.roomId === b.roomId && a.roomName === b.roomName && a.displayName === b.displayName;
+    return (
+      a.roomId === b.roomId && a.roomName === b.roomName && a.displayName === b.displayName && a.playsAudio === b.playsAudio
+    );
   }
   return true;
 }

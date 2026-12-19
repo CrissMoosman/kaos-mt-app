@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { User } from "@supabase/supabase-js";
 import {
   compile,
-  effectiveTimeline,
+  liveTimeline,
   formatClock,
   position,
   type Command,
@@ -25,6 +25,7 @@ import {
   type WorkoutRow,
 } from "@/lib/db";
 import { PREP_SEC } from "@/components/tv/TvPlayer";
+import { TV_SILENT_AFTER_MS } from "@/lib/live";
 
 type Load = "loading" | "signed-out" | "no-access" | "ready";
 
@@ -125,8 +126,14 @@ export default function CoachPage() {
       })
       .subscribe();
     const tick = window.setInterval(() => setNow(clock.current()), 250);
+    // TVs report in every 15 s; keep their on/off status current.
+    const tvPoll = window.setInterval(async () => {
+      const { data } = await db.from("displays").select("*").eq("organization_id", GYM_ID).order("paired_at");
+      if (data) setDisplays(data as DisplayRow[]);
+    }, 15_000);
     return () => {
       window.clearInterval(tick);
+      window.clearInterval(tvPoll);
       void db.removeChannel(channel);
     };
   }, [db, load, fetchVersion]);
@@ -223,8 +230,26 @@ export default function CoachPage() {
             <div className="card" key={room.id}>
               <div className="card-head">
                 <strong>{room.name}</strong>
-                <span className="muted">
-                  {tvs.length === 0 ? "No TV paired" : tvs.map((d) => d.name).join(", ")}
+                <span>
+                  {role === "admin" && (
+                    <button
+                      className="link-btn"
+                      onClick={() =>
+                        run(async () => {
+                          const name = window.prompt("Room name", room.name)?.trim();
+                          if (!name || name === room.name) return;
+                          const { error } = await db!.from("rooms").update({ name }).eq("id", room.id);
+                          if (error) throw error.code === "23505" ? new Error(`There’s already a room called “${name}”.`) : error;
+                          await refresh();
+                        })
+                      }
+                    >
+                      Rename
+                    </button>
+                  )}{" "}
+                  <Link className="btn small" href={`/remote?room=${room.id}`}>
+                    Phone remote
+                  </Link>
                 </span>
               </div>
               {s && v ? (
@@ -243,31 +268,58 @@ export default function CoachPage() {
               ) : (
                 <p className="muted">Nothing on the TV. Pick a workout below and choose “Show on {room.name}”.</p>
               )}
-              {role === "admin" && tvs.length > 0 && (
+              {tvs.length === 0 ? (
+                <p className="muted small">No TV paired to this room.</p>
+              ) : (
                 <ul className="tv-admin">
-                  {tvs.map((d) => (
-                    <li key={d.id}>
-                      {d.name}{" "}
-                      <button
-                        className="link-btn"
-                        onClick={() =>
-                          run(async () => {
-                            if (!window.confirm(`Remove ${d.name}? It will show a new pairing code.`)) return;
-                            const { error } = await db!.rpc("revoke_display", { p_display_id: d.id });
-                            if (error) throw error;
-                            await refresh();
-                          })
-                        }
-                      >
-                        Remove
-                      </button>
-                    </li>
-                  ))}
+                  {tvs.map((d) => {
+                    const on = d.last_seen_at !== null && now - new Date(d.last_seen_at).getTime() < TV_SILENT_AFTER_MS;
+                    return (
+                      <li key={d.id}>
+                        <span className={on ? "dot on" : "dot"} aria-hidden />
+                        <strong>{d.name}</strong>{" "}
+                        <span className="muted small">
+                          {on ? "on" : d.last_seen_at ? `off · last seen ${new Date(d.last_seen_at).toLocaleTimeString()}` : "not seen yet"}
+                          {d.plays_audio && (on ? (d.audio_armed ? " · plays the sound" : " · plays the sound · press OK on its remote") : " · plays the sound")}
+                        </span>{" "}
+                        {!d.plays_audio && (
+                          <button
+                            className="link-btn"
+                            onClick={() =>
+                              run(async () => {
+                                const { error } = await db!.rpc("set_audio_display", { p_display_id: d.id });
+                                if (error) throw error;
+                                await refresh();
+                              })
+                            }
+                          >
+                            Play sound here
+                          </button>
+                        )}{" "}
+                        {role === "admin" && (
+                          <button
+                            className="link-btn"
+                            onClick={() =>
+                              run(async () => {
+                                if (!window.confirm(`Remove ${d.name}? It will show a new pairing code.`)) return;
+                                const { error } = await db!.rpc("revoke_display", { p_display_id: d.id });
+                                if (error) throw error;
+                                await refresh();
+                              })
+                            }
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
           );
         })}
+        {role === "admin" && <AddRoom onAdded={refresh} />}
       </section>
 
       {role === "admin" && <PairTv rooms={rooms} onPaired={refresh} />}
@@ -290,6 +342,21 @@ export default function CoachPage() {
             {workouts.map((w) => (
               <tr key={w.id}>
                 <td>
+                  <button
+                    className={w.pinned ? "pin on" : "pin"}
+                    aria-pressed={w.pinned}
+                    aria-label={w.pinned ? `Unpin ${w.name}` : `Pin ${w.name} to the top of the phone remote`}
+                    title={w.pinned ? "Pinned to the top of the phone remote" : "Pin to the top of the phone remote"}
+                    onClick={() =>
+                      run(async () => {
+                        const { error } = await db!.from("workouts").update({ pinned: !w.pinned }).eq("id", w.id);
+                        if (error) throw error;
+                        setWorkouts((all) => all.map((x) => (x.id === w.id ? { ...x, pinned: !w.pinned } : x)));
+                      })
+                    }
+                  >
+                    {w.pinned ? "★" : "☆"}
+                  </button>{" "}
                   <strong>{w.name}</strong>
                   <div className="muted small">
                     {w.audience === "home" ? "Home · " : ""}
@@ -337,7 +404,7 @@ export default function CoachPage() {
 function RoomSession(props: { session: SessionRow; workout: Workout; now: number; onCommand: (c: Command) => void }) {
   const { session, workout, now, onCommand } = props;
   const base = useMemo(() => compile(workout, { prepSec: PREP_SEC }), [workout]);
-  const timeline = useMemo(() => effectiveTimeline(base, session.state.extensions), [base, session.state.extensions]);
+  const timeline = useMemo(() => liveTimeline(base, session.state), [base, session.state]);
   const pos = position(timeline, session.state, now || Date.now());
   const status = session.state.status;
   const done = status !== "lobby" && pos.done;
@@ -442,6 +509,33 @@ function PairTv(props: { rooms: Room[]; onPaired: () => Promise<void> }) {
       </form>
       {msg && <p className={msg.ok ? "ok" : "error"}>{msg.text}</p>}
     </section>
+  );
+}
+
+function AddRoom(props: { onAdded: () => Promise<void> }) {
+  const [name, setName] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMsg(null);
+    const { error } = await supabase().from("rooms").insert({ organization_id: GYM_ID, name: name.trim() });
+    if (error) setMsg(error.code === "23505" ? `There’s already a room called “${name.trim()}”.` : errorText(error));
+    else {
+      setName("");
+      await props.onAdded();
+    }
+  };
+  return (
+    <form className="pair-form" onSubmit={submit}>
+      <label className="field">
+        <span>New room</span>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Bag area" />
+      </label>
+      <button className="btn secondary" disabled={!name.trim()}>
+        Add room
+      </button>
+      {msg && <p className="error">{msg}</p>}
+    </form>
   );
 }
 
