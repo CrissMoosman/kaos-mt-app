@@ -13,12 +13,16 @@ export function Members(props: { db: SupabaseClient; role: Role }) {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [activity, setActivity] = useState<ActivityRow[]>([]);
 
   const refresh = useCallback(async () => {
-    const [m, w] = await Promise.all([
+    const since = new Date(Date.now() - 30 * 24 * 3600_000).toISOString();
+    const [m, w, a] = await Promise.all([
       db.rpc("member_list", { p_org: GYM_ID }),
       db.from("waivers").select("*").eq("organization_id", GYM_ID).order("version", { ascending: false }).limit(1).maybeSingle(),
+      db.rpc("member_activity", { p_org: GYM_ID, p_since: since }),
     ]);
+    setActivity((a.data ?? []) as ActivityRow[]);
     if (m.error ?? w.error) setError(errorText(m.error ?? w.error));
     setRows((m.data ?? []) as MemberListRow[]);
     setWaiver((w.data as WaiverRow | null) ?? null);
@@ -39,6 +43,8 @@ export function Members(props: { db: SupabaseClient; role: Role }) {
   const waiting = rows?.filter((r) => !r.user_id && r.gymdesk_active) ?? [];
   const lastSync = rows?.reduce<string | null>((a, r) => (r.synced_at && (!a || r.synced_at > a) ? r.synced_at : a), null);
   const list = showAll ? (rows ?? []) : signedIn;
+  const byUser = summarizeActivity(activity);
+  const recent = activity.filter((a) => Date.now() - Date.parse(a.finished_at) < 7 * 24 * 3600_000).slice(0, 30);
 
   return (
     <section>
@@ -68,6 +74,7 @@ export function Members(props: { db: SupabaseClient; role: Role }) {
                   <th>GymDesk</th>
                   <th>App access</th>
                   <th>Waiver</th>
+                  <th>Last 30 days</th>
                   <th />
                 </tr>
               </thead>
@@ -100,6 +107,16 @@ export function Members(props: { db: SupabaseClient; role: Role }) {
                       )}
                     </td>
                     <td>
+                      {r.user_id && byUser[r.user_id] ? (
+                        <>
+                          {byUser[r.user_id]!.count} workout{byUser[r.user_id]!.count === 1 ? "" : "s"} · {byUser[r.user_id]!.minutes} min
+                          <div className="muted small">last {when(byUser[r.user_id]!.last)}</div>
+                        </>
+                      ) : (
+                        <span className="muted">{r.user_id ? "none" : "—"}</span>
+                      )}
+                    </td>
+                    <td>
                       {r.user_id && r.status === "active" && (
                         <button className="link-btn danger" onClick={() => void setPaused(r.user_id!, true)}>
                           Pause access
@@ -118,6 +135,28 @@ export function Members(props: { db: SupabaseClient; role: Role }) {
           )}
         </>
       )}
+
+      <div className="card">
+        <h3>Recent training</h3>
+        {recent.length === 0 ? (
+          <p className="muted small">No home workouts in the last 7 days.</p>
+        ) : (
+          <ul className="history-list">
+            {recent.map((a, i) => (
+              <li key={i}>
+                <div>
+                  <strong>{a.full_name ?? a.email ?? "Deleted account"}</strong> · {a.workout_name}
+                  <div className="muted small">
+                    {when(a.finished_at)} · {Math.max(1, Math.round(a.active_ms / 60000))} min
+                    {a.completed ? "" : " · stopped early"}
+                    {a.no_kettlebell ? " · no kettlebell" : ""}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
 
       <RosterUpload
         db={db}
@@ -296,4 +335,30 @@ function WaiverAdmin(props: { db: SupabaseClient; current: WaiverRow | null; onP
       )}
     </div>
   );
+}
+
+type ActivityRow = {
+  user_id: string;
+  full_name: string | null;
+  email: string | null;
+  workout_name: string;
+  finished_at: string;
+  active_ms: number;
+  completed: boolean;
+  no_kettlebell: boolean;
+};
+
+function summarizeActivity(rows: ActivityRow[]): Record<string, { count: number; minutes: number; last: string }> {
+  const out: Record<string, { count: number; minutes: number; last: string }> = {};
+  for (const r of rows) {
+    const o = (out[r.user_id] ??= { count: 0, minutes: 0, last: r.finished_at });
+    o.count++;
+    o.minutes += Math.round(r.active_ms / 60000);
+    if (r.finished_at > o.last) o.last = r.finished_at;
+  }
+  return out;
+}
+
+function when(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }

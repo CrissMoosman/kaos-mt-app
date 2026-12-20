@@ -795,3 +795,130 @@ describe("members: GymDesk roster, waiver and access", () => {
     expect((await service.from("organizations").delete().eq("id", g.data!.id)).error).toBeNull();
   });
 });
+
+describe("member training: clips, history and leaving", () => {
+  let trainee: { db: SupabaseClient; id: string };
+  let outsider: { db: SupabaseClient; id: string };
+  let homeVersionId = "";
+  let waiverId = "";
+  const clipPath = () => `${gymId}/halos-${run}.mp4`;
+  const altPath = () => `${gymId}/squat-jumps-${run}.mp4`;
+  const now = Date.now();
+  const iso = (msAgo: number) => new Date(now - msAgo).toISOString();
+  const record = (db: SupabaseClient, clientId: string, version = homeVersionId, patch: Record<string, unknown> = {}) =>
+    db.rpc("record_completion", {
+      p_client_id: clientId,
+      p_version_id: version,
+      p_started_at: iso(30 * 60_000),
+      p_finished_at: iso(5 * 60_000),
+      p_active_ms: 23 * 60_000,
+      p_completed: true,
+      p_no_kettlebell: true,
+      ...patch,
+    });
+
+  beforeAll(async () => {
+    [trainee, outsider] = await Promise.all([person("trainee"), person("outsider")]);
+    await service.rpc("apply_gymdesk_roster", {
+      p_org: gymId,
+      p_members: [{ id: `gd-trainee-${run}`, email: `trainee-${run}@example.test`, name: "Tra Inee", active: true }],
+      p_full: false,
+    });
+    const s = await trainee.db.rpc("member_app_status", { p_org: gymId });
+    waiverId = s.data.waiver.id;
+    const a = await trainee.db.rpc("accept_waiver", { p_waiver_id: waiverId, p_typed_name: "Tra Inee", p_device: "test" });
+    if (a.error) throw a.error;
+    const lib = await trainee.db.rpc("home_library", { p_org: gymId });
+    homeVersionId = (lib.data as { id: string }[])[0]!.id;
+  });
+  afterAll(async () => {
+    await service.storage.from("exercise-clips").remove([clipPath(), altPath()]);
+    for (const p of [trainee, outsider]) if (p) await service.auth.admin.deleteUser(p.id).catch(() => undefined);
+  });
+
+  it("lets staff upload clips, members with a signed waiver watch them, nobody else", async () => {
+    const clip = new Blob([new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112])], { type: "video/mp4" });
+    expect((await trainee.db.storage.from("exercise-clips").upload(`${gymId}/sneaky-${run}.mp4`, clip)).error).not.toBeNull();
+    expect((await coach.db.storage.from("exercise-clips").upload(clipPath(), clip)).error).toBeNull();
+    expect((await coach.db.storage.from("exercise-clips").upload(altPath(), clip)).error).toBeNull();
+
+    const ex = await coach.db
+      .from("exercises")
+      .insert({ organization_id: gymId, name: "Kettlebell Halos", equipment: ["Kettlebell"], created_by: coach.id, clip_path: clipPath() })
+      .select("id")
+      .single();
+    expect(ex.error).toBeNull();
+    const alt = await coach.db
+      .from("exercise_alternatives")
+      .insert({ exercise_id: ex.data!.id, organization_id: gymId, name: "Squat Jumps", clip_path: altPath() });
+    expect(alt.error).toBeNull();
+
+    const clips = await trainee.db.rpc("workout_clips", { p_version_id: homeVersionId });
+    expect(clips.error).toBeNull();
+    expect(clips.data).toMatchObject({ "kettlebell halos": clipPath(), "squat jumps": altPath() });
+    expect((await trainee.db.storage.from("exercise-clips").download(clipPath())).error).toBeNull();
+
+    expect((await outsider.db.storage.from("exercise-clips").download(clipPath())).error).not.toBeNull();
+    expect((await outsider.db.rpc("workout_clips", { p_version_id: homeVersionId })).error).not.toBeNull();
+    expect((await trainee.db.rpc("workout_clips", { p_version_id: versionId })).error).not.toBeNull();
+  });
+
+  it("records a completed workout once, however often an offline phone retries", async () => {
+    const id = randomUUID();
+    const first = await record(trainee.db, id);
+    expect(first.error).toBeNull();
+    expect(first.data).toMatchObject({ completed: true, no_kettlebell: true, workout_name: workout.name, active_ms: 23 * 60_000 });
+    const again = await record(trainee.db, id);
+    expect(again.data.id).toBe(first.data.id);
+    const n = await service.from("workout_completions").select("id", { count: "exact", head: true }).eq("user_id", trainee.id);
+    expect(n.count).toBe(1);
+  });
+
+  it("refuses records that don't add up, gym classes, and people without access", async () => {
+    expect((await record(trainee.db, randomUUID(), homeVersionId, { p_finished_at: iso(60 * 60_000) })).error?.message).toMatch(/add up/);
+    expect((await record(trainee.db, randomUUID(), homeVersionId, { p_active_ms: 3 * 60 * 60_000 })).error?.message).toMatch(/add up/);
+    expect((await record(trainee.db, randomUUID(), homeVersionId, { p_finished_at: new Date(now + 3600_000).toISOString() })).error).not.toBeNull();
+    expect((await record(trainee.db, randomUUID(), versionId)).error).not.toBeNull();
+    expect((await record(outsider.db, randomUUID())).error).not.toBeNull();
+    expect((await record(screen.db, randomUUID())).error).not.toBeNull();
+  });
+
+  it("shows members only their own history, and staff everyone's", async () => {
+    await record(member.db, randomUUID());
+    const mine = await trainee.db.from("workout_completions").select("user_id").eq("organization_id", gymId);
+    expect(new Set(mine.data!.map((r) => r.user_id))).toEqual(new Set([trainee.id]));
+
+    const act = await coach.db.rpc("member_activity", { p_org: gymId, p_since: iso(24 * 3600_000) });
+    expect(act.error).toBeNull();
+    const who = new Set((act.data as { user_id: string }[]).map((r) => r.user_id));
+    expect(who.has(trainee.id) && who.has(member.id)).toBe(true);
+    expect((await trainee.db.rpc("member_activity", { p_org: gymId, p_since: iso(24 * 3600_000) })).error).not.toBeNull();
+  });
+
+  it("lets a member delete a history entry, but not someone else's", async () => {
+    const theirs = await service.from("workout_completions").select("id").eq("user_id", member.id).limit(1).single();
+    const tried = await trainee.db.from("workout_completions").delete().eq("id", theirs.data!.id).select("id");
+    expect(tried.data).toEqual([]);
+    const extra = await record(trainee.db, randomUUID());
+    const gone = await trainee.db.from("workout_completions").delete().eq("id", extra.data.id).select("id");
+    expect(gone.data).toEqual([{ id: extra.data.id }]);
+  });
+
+  it("lets a member delete their account; history goes, the signed waiver stays", async () => {
+    expect((await coach.db.rpc("delete_my_account")).error?.message).toMatch(/admin/);
+    expect((await screen.db.rpc("delete_my_account")).error).not.toBeNull();
+
+    const del = await trainee.db.rpc("delete_my_account");
+    expect(del.error).toBeNull();
+    expect((await service.auth.admin.getUserById(trainee.id)).data.user).toBeNull();
+    const left = await service.from("workout_completions").select("id", { count: "exact", head: true }).eq("user_id", trainee.id);
+    expect(left.count).toBe(0);
+    const kept = await service
+      .from("waiver_acceptances")
+      .select("user_id, typed_name")
+      .eq("waiver_id", waiverId)
+      .eq("email", `trainee-${run}@example.test`)
+      .single();
+    expect(kept.data).toEqual({ user_id: null, typed_name: "Tra Inee" });
+  });
+});

@@ -5,21 +5,18 @@ import {
   apply,
   compile,
   cueSchedule,
-  cuesBetween,
   liveTimeline,
-  elapsedMs,
   position,
   summarize,
   type Command,
   type SessionState,
   type Workout,
 } from "@kaos/engine";
-import { armAudio, isAudioArmed, playCue } from "@/lib/audio";
+import { armAudio, isAudioArmed } from "@/lib/audio";
 import { Done, Live, Lobby } from "./views";
+import { usePlayerLoop } from "./usePlayerLoop";
 
 export const PREP_SEC = 10;
-/** Re-render the screen at most this often; cues are still checked every frame. */
-const RENDER_EVERY_MS = 100;
 /** "Back" must be pressed twice within this window to end a workout. */
 const END_CONFIRM_MS = 3000;
 
@@ -56,64 +53,20 @@ export function TvPlayer(props: TvPlayerProps) {
   const { workout, session, clock, commit } = props;
   const speed = props.speed ?? 1;
 
-  const [now, setNow] = useState(() => clock());
-  const [soundOn, setSoundOn] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-
-  const sessionRef = useRef(session);
-  sessionRef.current = session;
-  const clockRef = useRef(clock);
-  clockRef.current = clock;
-  const speedRef = useRef(speed);
-  speedRef.current = speed;
-  const silentRef = useRef(props.silent ?? false);
-  silentRef.current = props.silent ?? false;
-  const lastElapsed = useRef<number | null>(null);
-  const lastOffset = useRef(session.offsetMs);
   const backPressedAt = useRef(0);
 
   const base = useMemo(() => compile(workout, { prepSec: PREP_SEC }), [workout]);
   const timeline = useMemo(() => liveTimeline(base, session), [base, session.extensions, session.insertedRests]);
   const cues = useMemo(() => cueSchedule(timeline), [timeline]);
   const summary = useMemo(() => summarize(workout), [workout]);
-  const cuesRef = useRef(cues);
-  cuesRef.current = cues;
-
-  // Frame loop: play due cues every frame, re-render ~10 times a second.
-  useEffect(() => {
-    let raf = 0;
-    let lastRender = 0;
-    const frame = () => {
-      const t = clockRef.current();
-      const s = sessionRef.current;
-      if (s.status === "running") {
-        const e = elapsedMs(s, t);
-        // A skip (here or from a phone) moves the offset: play the new segment's start cue once.
-        if (s.offsetMs !== lastOffset.current) {
-          lastOffset.current = s.offsetMs;
-          lastElapsed.current = e - 1;
-        }
-        const last = lastElapsed.current;
-        // A large gap means a reload or a stall: don't replay old cues.
-        if (last !== null && e > last && e - last < 1500 * speedRef.current) {
-          if (!s.muted && !silentRef.current) for (const cue of cuesBetween(cuesRef.current, last, e)) playCue(cue.kind);
-        }
-        lastElapsed.current = e;
-      } else {
-        lastOffset.current = s.offsetMs;
-        lastElapsed.current = s.startedAt === null ? null : elapsedMs(s, t);
-      }
-      const real = performance.now();
-      if (real - lastRender >= RENDER_EVERY_MS) {
-        lastRender = real;
-        setNow(t);
-        setSoundOn(isAudioArmed());
-      }
-      raf = requestAnimationFrame(frame);
-    };
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
-  }, []);
+  const { now, setNow, soundOn, setSoundOn, sessionRef, clockRef, silentRef } = usePlayerLoop({
+    session,
+    clock,
+    cues,
+    speed,
+    silent: props.silent,
+  });
 
   // Keep the screen awake while a workout runs, whoever started it.
   useEffect(() => {

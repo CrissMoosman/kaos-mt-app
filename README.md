@@ -103,6 +103,27 @@ segment, not two.
   keeping the timing. Start runs it in the offline TV player for now; the phone player is week 8.
 - Profile: the member can reread the waiver they signed.
 
+### Week 8: training at home
+
+- Player (`/app/play`): the TV layout made for one phone, with the move's demo clip looping,
+  the same bells and beeps, big Back / Pause / Skip buttons, +30 s and End (tap twice). The screen
+  stays awake. A reload picks up at the same second. `?speed=10` runs a workout fast, for checking.
+- Clips: coach page → Exercise clips. A short loop (MP4, WebM or GIF, under 15 MB) per library move
+  and per bodyweight version, in the private `exercise-clips` Storage bucket. Only staff can upload;
+  only staff and members with a signed waiver can watch. `workout_clips` lists the clips a workout
+  needs by exercise name, so pasted workouts and swapped moves find theirs too. Before a member
+  starts, every clip is downloaded into the browser's Cache Storage, so it plays with no signal.
+- History: a finished workout goes into an outbox on the phone first, then `record_completion`
+  saves it once online (each carries its own id, so retries never double it). Workouts under a
+  minute aren't recorded. The History tab shows minutes and workouts this week (from Monday) and
+  a streak of days in a row. Members can remove entries.
+- Coach view: coach page → Members shows each member's last 30 days, and Recent training lists
+  the last 7 days (`member_activity`).
+- Leaving: Profile → Delete my account (`delete_my_account`) removes the account, profile and
+  history; signed waivers stay, without the user id. Staff accounts can't delete themselves this way.
+- Offline: in production the service worker also caches `/app` and `/app/play` (scope `/app`), so a
+  member's workout reopens with no signal.
+
 ## Running it locally
 
 Needs Docker Desktop running, and the Supabase command-line tool (`brew install supabase/tap/supabase`).

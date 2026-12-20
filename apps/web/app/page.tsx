@@ -15,6 +15,10 @@ export default function Home() {
           <span className="muted"> for the coach during class: pick a workout, start it, pause, skip, add time</span>
         </li>
         <li>
+          <Link href="/app">Member app</Link>
+          <span className="muted"> for members training at home: sign in with your GymDesk email</span>
+        </li>
+        <li>
           <Link href="/tv">TV screen</Link>
           <span className="muted"> open this on the gym TV; it shows a pairing code the first time</span>
         </li>

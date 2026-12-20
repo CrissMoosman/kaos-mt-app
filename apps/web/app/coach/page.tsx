@@ -27,6 +27,7 @@ import {
 import { PREP_SEC } from "@/components/tv/TvPlayer";
 import { TV_SILENT_AFTER_MS } from "@/lib/live";
 import { Members } from "@/components/coach/Members";
+import { ExerciseClips } from "@/components/coach/ExerciseClips";
 
 type Load = "loading" | "signed-out" | "no-access" | "ready";
 
@@ -400,6 +401,7 @@ export default function CoachPage() {
       </section>
 
       {db && role && <Members db={db} role={role} />}
+      {db && <ExerciseClips db={db} />}
     </main>
   );
 }

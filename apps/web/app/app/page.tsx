@@ -15,7 +15,10 @@ import {
 import { hasSupabase, supabase } from "@/lib/supabase";
 import { GYM_ID, errorText, type VersionRow } from "@/lib/db";
 import { deviceLabel, homeLibrary, memberAppStatus, type MemberAppStatus, type WaiverRow } from "@/lib/members";
-import { saveWorkout } from "@/lib/storage";
+import { prepareClips } from "@/lib/clips";
+import { flushOutbox, readOutbox, summarizeHistory, type CompletionRow } from "@/lib/history";
+import { clearPlay, readPlay, savePlay, type SoloPlay } from "@/lib/solo";
+import { newSession } from "@kaos/engine";
 
 /**
  * The member app: phone-first home training. GymDesk decides who gets in;
@@ -23,7 +26,7 @@ import { saveWorkout } from "@/lib/storage";
  */
 
 type Load = "loading" | "signed-out" | "error" | "ready";
-type View = { kind: "library" } | { kind: "workout"; id: string } | { kind: "profile" };
+type View = { kind: "library" } | { kind: "workout"; id: string } | { kind: "history" } | { kind: "profile" };
 
 const NO_KB_KEY = "kaos.member.noKettlebell";
 
@@ -67,6 +70,22 @@ export default function MemberApp() {
     });
   }, [db, check]);
 
+  // Cache this app for offline use (production only; see public/sw.js).
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js", { scope: "/app" }).catch(() => undefined);
+    }
+  }, []);
+
+  // Send any workouts finished offline.
+  useEffect(() => {
+    if (!db || load !== "ready") return;
+    const send = () => void flushOutbox(db).catch(() => undefined);
+    send();
+    window.addEventListener("online", send);
+    return () => window.removeEventListener("online", send);
+  }, [db, load]);
+
   // Back button: workout → library.
   useEffect(() => {
     const onPop = () => setView({ kind: "library" });
@@ -74,7 +93,7 @@ export default function MemberApp() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   const go = (v: View) => {
-    if (v.kind !== "library") window.history.pushState(null, "", window.location.pathname);
+    if (v.kind === "workout") window.history.pushState(null, "", window.location.pathname);
     setView(v);
     window.scrollTo(0, 0);
   };
@@ -89,6 +108,9 @@ export default function MemberApp() {
   if (load === "signed-out") {
     return (
       <Shell>
+        {typeof window !== "undefined" && new URLSearchParams(window.location.search).has("deleted") && (
+          <p className="pill ok">Your account and history were deleted.</p>
+        )}
         <h1>Train at home with KAOSMT</h1>
         <p className="muted">Sign in with the same email you use for your KAOSMT membership in GymDesk.</p>
         <Link className="btn wide" href="/login?next=/app">
@@ -162,15 +184,25 @@ export default function MemberApp() {
     <main className="page member">
       <header className="member-head">
         <span className="brand">KAOSMT</span>
-        <button className="link-btn" onClick={() => (view.kind === "profile" ? window.history.back() : go({ kind: "profile" }))}>
-          {view.kind === "profile" ? "Workouts" : "Profile"}
-        </button>
+        <nav className="member-tabs">
+          {(["library", "history", "profile"] as const).map((k) => (
+            <button
+              key={k}
+              className={`link-btn${view.kind === k || (k === "library" && view.kind === "workout") ? " on" : ""}`}
+              onClick={() => go({ kind: k })}
+            >
+              {{ library: "Workouts", history: "History", profile: "Profile" }[k]}
+            </button>
+          ))}
+        </nav>
       </header>
       {error && <p className="error">{error}</p>}
       {view.kind === "profile" ? (
         <Profile db={db!} email={email} staff={status.access === "staff"} onSignOut={signOut} />
+      ) : view.kind === "history" ? (
+        <HistoryView db={db!} />
       ) : view.kind === "workout" && library?.find((v) => v.id === view.id) ? (
-        <WorkoutDetail version={library.find((v) => v.id === view.id)!} onBack={() => window.history.back()} />
+        <WorkoutDetail db={db!} version={library.find((v) => v.id === view.id)!} onBack={() => window.history.back()} />
       ) : (
         <Library library={library ?? []} staff={status.access === "staff"} onOpen={(id) => go({ kind: "workout", id })} />
       )}
@@ -292,12 +324,37 @@ function Library(props: { library: VersionRow[]; staff: boolean; onOpen: (id: st
   const [length, setLength] = useState<LengthFilter>("any");
   const [noEquipment, setNoEquipment] = useState(false);
   const test = LENGTHS.find((l) => l.id === length)!.test;
+  const [unfinished, setUnfinished] = useState<SoloPlay | null>(null);
+  useEffect(() => {
+    const p = readPlay();
+    setUnfinished(p && !p.recorded && p.state.status !== "lobby" ? p : null);
+  }, []);
   const shown = props.library.filter(
     (v) => test(v.total_ms / 60000) && (!noEquipment || equipmentWithoutKettlebell(v.data).length === 0),
   );
 
   return (
     <>
+      {unfinished && (
+        <div className="card resume-card">
+          <strong>{unfinished.workout.name}</strong>
+          <span className="muted small"> isn’t finished.</span>
+          <div className="btn-row">
+            <button className="btn" onClick={() => (window.location.href = "/app/play")}>
+              Resume
+            </button>
+            <button
+              className="btn secondary"
+              onClick={() => {
+                clearPlay();
+                setUnfinished(null);
+              }}
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
       <h1>Workouts</h1>
       {props.staff && <p className="muted small">You’re signed in as staff: this is what members see.</p>}
       <div className="filter-row">
@@ -336,7 +393,7 @@ function Library(props: { library: VersionRow[]; staff: boolean; onOpen: (id: st
 // Before starting
 // ---------------------------------------------------------------------------
 
-function WorkoutDetail(props: { version: VersionRow; onBack: () => void }) {
+function WorkoutDetail(props: { db: ReturnType<typeof supabase>; version: VersionRow; onBack: () => void }) {
   const original = props.version.data;
   const hasKb = usesKettlebell(original);
   const canSwap = hasKb && missingBodyweight(original).length === 0;
@@ -352,10 +409,30 @@ function WorkoutDetail(props: { version: VersionRow; onBack: () => void }) {
   const workout = noKb && canSwap ? withoutKettlebell(original) : original;
   const equipment = workoutEquipment(workout);
 
-  const start = () => {
-    // The phone player arrives in week 8; until then, the offline TV player runs it.
-    saveWorkout({ ...workout, id: `${props.version.id}${noKb && canSwap ? "-bw" : ""}` });
-    window.location.href = "/tv/local";
+  const [preparing, setPreparing] = useState<string | null>(null);
+  const start = async () => {
+    // Download every clip first, so the workout keeps them with no signal.
+    setPreparing("Getting the demo clips ready…");
+    let clipPaths = {};
+    try {
+      const r = await prepareClips(props.db, props.version.id, (done, total) =>
+        setPreparing(total ? `Getting the demo clips ready… ${done} of ${total}` : "Getting ready…"),
+      );
+      clipPaths = r.paths;
+    } catch {
+      // Offline or no clips: the workout runs without them.
+    }
+    savePlay({
+      clientId: crypto.randomUUID(),
+      versionId: props.version.id,
+      workout,
+      noKettlebell: noKb && canSwap,
+      clipPaths,
+      state: newSession(),
+      startedWall: null,
+      recorded: false,
+    });
+    window.location.href = "/app/play";
   };
 
   return (
@@ -399,8 +476,8 @@ function WorkoutDetail(props: { version: VersionRow; onBack: () => void }) {
         ))}
       </ol>
 
-      <button className="btn wide member-start" onClick={start}>
-        Start workout
+      <button className="btn wide member-start" disabled={!!preparing} onClick={() => void start()}>
+        {preparing ?? "Start workout"}
       </button>
     </>
   );
@@ -462,6 +539,141 @@ function Profile(props: { db: ReturnType<typeof supabase>; email: string; staff:
       <button className="btn secondary" onClick={() => void props.onSignOut()}>
         Sign out
       </button>
+      {!props.staff && <DeleteAccount db={db} />}
     </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// History
+// ---------------------------------------------------------------------------
+
+function HistoryView(props: { db: ReturnType<typeof supabase> }) {
+  const { db } = props;
+  const [rows, setRows] = useState<CompletionRow[] | null>(null);
+  const [waiting, setWaiting] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    await flushOutbox(db).catch(() => undefined);
+    setWaiting(readOutbox().length);
+    const { data, error } = await db
+      .from("workout_completions")
+      .select("id, workout_name, started_at, finished_at, active_ms, total_ms, completed, no_kettlebell")
+      .order("finished_at", { ascending: false })
+      .limit(200);
+    if (error) setError(errorText(error));
+    else setRows((data ?? []) as CompletionRow[]);
+  }, [db]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const remove = async (id: string) => {
+    if (!window.confirm("Remove this workout from your history?")) return;
+    const { error } = await db.from("workout_completions").delete().eq("id", id);
+    if (error) setError(errorText(error));
+    await load();
+  };
+
+  const summary = summarizeHistory(rows ?? []);
+  return (
+    <>
+      <h1>History</h1>
+      {error && <p className="error">{error}</p>}
+      <div className="stat-row">
+        <div className="stat">
+          <span className="stat-value">{summary.minutesThisWeek}</span>
+          <span className="muted small">minutes this week</span>
+        </div>
+        <div className="stat">
+          <span className="stat-value">{summary.workoutsThisWeek}</span>
+          <span className="muted small">workouts this week</span>
+        </div>
+        <div className="stat">
+          <span className="stat-value">{summary.streakDays}</span>
+          <span className="muted small">day streak{summary.streakDays > 0 && !summary.trainedToday ? " · train today to keep it" : ""}</span>
+        </div>
+      </div>
+      {waiting > 0 && <p className="pill warn">{waiting} finished offline, waiting to be sent</p>}
+      {rows && rows.length === 0 && <p className="muted">No workouts yet. Your first one will show up here.</p>}
+      <ul className="history-list">
+        {(rows ?? []).map((r) => (
+          <li key={r.id}>
+            <div>
+              <strong>{r.workout_name}</strong>
+              <div className="muted small">
+                {new Date(r.finished_at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} ·{" "}
+                {Math.max(1, Math.round(r.active_ms / 60000))} min
+                {r.completed ? "" : " · stopped early"}
+                {r.no_kettlebell ? " · no kettlebell" : ""}
+              </div>
+            </div>
+            <button className="link-btn" aria-label={`Remove ${r.workout_name}`} onClick={() => void remove(r.id)}>
+              Remove
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function DeleteAccount(props: { db: ReturnType<typeof supabase> }) {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    const { error } = await props.db.rpc("delete_my_account");
+    if (error) {
+      setError(errorText(error));
+      setBusy(false);
+      return;
+    }
+    clearPlay();
+    try {
+      window.localStorage.removeItem("kaos.member.outbox");
+    } catch {
+      // ignore
+    }
+    await props.db.auth.signOut().catch(() => undefined);
+    window.location.replace("/app?deleted=1");
+  };
+
+  if (!open) {
+    return (
+      <p>
+        <button className="link-btn danger" onClick={() => setOpen(true)}>
+          Delete my account
+        </button>
+      </p>
+    );
+  }
+  return (
+    <div className="card danger-card">
+      <h3>Delete your account</h3>
+      <p className="small">
+        This removes your profile and your workout history from the app, now and for good. The waiver you signed is kept,
+        as the gym is required to keep it. Your GymDesk membership and billing aren’t affected: cancel those in GymDesk.
+      </p>
+      <label className="field">
+        <span>Type DELETE to confirm</span>
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} autoCapitalize="characters" />
+      </label>
+      {error && <p className="error">{error}</p>}
+      <div className="btn-row">
+        <button className="btn danger" disabled={busy || typed.trim() !== "DELETE"} onClick={() => void remove()}>
+          {busy ? "Deleting…" : "Delete my account"}
+        </button>
+        <button className="btn secondary" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }

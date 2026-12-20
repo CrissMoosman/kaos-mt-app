@@ -1,16 +1,21 @@
 /*
- * Offline support for the gym TV. With this, a TV that reloads (or is turned
- * off and on) while the internet is down still opens /tv, and the page resumes
- * the class from what it saved in this browser.
+ * Offline support for the gym TV and the member app. With this, a TV that
+ * reloads (or is turned off and on) while the internet is down still opens
+ * /tv, and a member's phone still opens the workout it was playing; both pages
+ * resume from what they saved in the browser.
  *
- * - The /tv pages: network first, so a new version arrives as soon as it's
+ * - The pages: network first, so a new version arrives as soon as it's
  *   deployed; the cached copy when offline.
  * - /_next/static files: cache first. Their names change with every build,
  *   so a cached file never goes stale.
  * - Everything else (the database, other sites) is left alone.
  */
-const CACHE = "kaos-tv-v2";
-const PAGES = ["/tv", "/tv/local"];
+// One script, registered twice: scope /tv for the gym TV, scope /app for
+// the member app (whose workouts must finish with no signal).
+const SCOPE = new URL(self.registration.scope).pathname.replace(/\/$/, "");
+const KIND = SCOPE === "/app" ? "app" : "tv";
+const CACHE = KIND === "app" ? "kaos-app-v1" : "kaos-tv-v2";
+const PAGES = KIND === "app" ? ["/app", "/app/play"] : ["/tv", "/tv/local"];
 const PAGE_TIMEOUT_MS = 4000;
 
 // Cache the TV pages and every script and style they load, so the first
@@ -45,7 +50,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("kaos-tv-") && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith(`kaos-${KIND}-`) && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
