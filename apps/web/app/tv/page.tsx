@@ -9,12 +9,13 @@ import { armAudio, isAudioArmed } from "@/lib/audio";
 import { hasSupabase, supabase } from "@/lib/supabase";
 import { syncServerClock } from "@/lib/serverClock";
 import { errorText, sendCommand, type SessionRow } from "@/lib/db";
+import { DirectHost, type AckMsg, type CommandMsg } from "@/lib/direct";
 
 type Status =
   | { kind: "connecting" }
   | { kind: "offline"; message: string }
   | { kind: "unpaired"; code: string }
-  | { kind: "paired"; roomId: string; roomName: string; displayName: string; playsAudio: boolean };
+  | { kind: "paired"; roomId: string; roomName: string; displayName: string; displayId: string; playsAudio: boolean };
 
 /** How often an unpaired TV checks whether it has been paired. */
 const PAIR_POLL_MS = 3000;
@@ -24,6 +25,28 @@ const REFRESH_MS = 30_000;
 const CLOCK_SYNC_MS = 10 * 60_000;
 /** Tell the server this TV is on (and whether its sound is armed) this often. */
 const HEARTBEAT_MS = 15_000;
+/** Check this often whether the TV holds newer state than the database. */
+const SYNC_CHECK_MS = 2000;
+/** Give the phone's own database write this long before the TV writes instead. */
+const SYNC_AFTER_MS = 2500;
+/** What the TV keeps in this browser, to resume at once after a reload, even offline. */
+const SNAPSHOT_KEY = "kaos.tv.snapshot";
+
+type Snapshot = {
+  status: Extract<Status, { kind: "paired" }>;
+  session: SessionRow;
+  workout: Workout;
+  clockOffsetMs: number;
+};
+
+function readSnapshot(): Snapshot | null {
+  try {
+    const raw = localStorage.getItem(SNAPSHOT_KEY);
+    return raw ? (JSON.parse(raw) as Snapshot) : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The gym TV. It signs in anonymously, shows a pairing code until an admin
@@ -39,10 +62,28 @@ export default function TvPage() {
   const [playsAudio, setPlaysAudio] = useState(true);
   const [channelUp, setChannelUp] = useState(true);
   const [serverUp, setServerUp] = useState(true);
-  const clock = useRef<() => number>(() => Date.now());
+  /** Phones linked to this TV directly over Wi-Fi. */
+  const [phoneLinks, setPhoneLinks] = useState(0);
+  const clockOffset = useRef(0);
+  const clock = useRef<() => number>(() => Date.now() + clockOffset.current);
+  /** The newest seq the database is known to have, per session. */
+  const dbSeq = useRef<{ id: string; seq: number } | null>(null);
+  const hostRef = useRef<DirectHost | null>(null);
   const sessionRef = useRef<SessionRow | null>(null);
   sessionRef.current = session;
   const versionRef = useRef<string | null>(null);
+
+  // Cache the TV page so it opens even when the internet is down (production
+  // only: in development the cache would keep serving old code).
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    if (process.env.NODE_ENV !== "production") {
+      // Development: remove one left by a production test, or it serves stale code.
+      void navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => void r.unregister()));
+      return;
+    }
+    navigator.serviceWorker.register("/sw.js", { scope: "/tv" }).catch(() => undefined);
+  }, []);
 
   // Find out whether this TV is paired, or get its pairing code.
   const checkStatus = useCallback(async (): Promise<Status> => {
@@ -54,6 +95,7 @@ export default function TvPage() {
         roomId: data.roomId,
         roomName: data.roomName,
         displayName: data.displayName,
+        displayId: data.displayId,
         playsAudio: data.playsAudio !== false,
       };
     }
@@ -68,6 +110,19 @@ export default function TvPage() {
     }
     const db = supabase();
     let cancelled = false;
+    // Pick up where this TV left off straight away (a reload mid-class), then
+    // check with the server. Offline, the snapshot keeps the class running.
+    const snap = readSnapshot();
+    let restored = false;
+    if (snap && snap.session.status !== "ended") {
+      restored = true;
+      clockOffset.current = snap.clockOffsetMs;
+      versionRef.current = snap.session.workout_version_id;
+      sessionRef.current = snap.session;
+      setWorkout(snap.workout);
+      setSession(snap.session);
+      setStatus(snap.status);
+    }
     void (async () => {
       try {
         const { data } = await db.auth.getSession();
@@ -84,15 +139,20 @@ export default function TvPage() {
           }
           return;
         }
-        clock.current = (await syncServerClock(db)).now;
+        const c = await syncServerClock(db);
+        if (Number.isFinite(c.rttMs)) clockOffset.current = c.offsetMs; // offline: keep the saved offset
         const s = await checkStatus();
         if (!cancelled) setStatus(s);
       } catch (e) {
-        if (!cancelled) setStatus({ kind: "offline", message: `Can’t reach the server: ${errorText(e)}` });
+        if (cancelled) return;
+        if (restored) setServerUp(false);
+        else setStatus({ kind: "offline", message: `Can’t reach the server: ${errorText(e)}` });
       }
     })();
     const resync = window.setInterval(() => {
-      void syncServerClock(db).then((c) => (clock.current = c.now));
+      void syncServerClock(db).then((c) => {
+        if (Number.isFinite(c.rttMs)) clockOffset.current = c.offsetMs;
+      });
     }, CLOCK_SYNC_MS);
     return () => {
       cancelled = true;
@@ -155,6 +215,11 @@ export default function TvPage() {
     };
   }, [roomId, statusPlaysAudio]);
 
+  const noteDb = useCallback((row: SessionRow) => {
+    const known = dbSeq.current;
+    if (!known || known.id !== row.id || row.seq > known.seq) dbSeq.current = { id: row.id, seq: row.seq };
+  }, []);
+
   const showSession = useCallback(async (row: SessionRow) => {
     const current = sessionRef.current;
     if (row.status === "ended") {
@@ -175,35 +240,47 @@ export default function TvPage() {
   const loadRoomSession = useCallback(async () => {
     if (!roomId) return;
     const db = supabase();
-    const { data } = await db
+    const { data, error } = await db
       .from("sessions")
       .select("*")
       .eq("room_id", roomId)
       .neq("status", "ended")
       .order("created_at", { ascending: false })
       .limit(1);
+    if (error) return; // offline: keep running what we have
     const row = (data?.[0] as SessionRow | undefined) ?? null;
     if (row) {
+      noteDb(row);
       await showSession(row);
       return;
     }
     const current = sessionRef.current;
     if (current && current.status !== "ended") {
       // It ended while we weren't listening.
-      const { data: old } = await db.from("sessions").select("*").eq("id", current.id).maybeSingle();
-      if (old) await showSession(old as SessionRow);
-      else setSession(null);
+      const { data: old, error: oldError } = await db.from("sessions").select("*").eq("id", current.id).maybeSingle();
+      if (oldError) return;
+      if (old) {
+        noteDb(old as SessionRow);
+        await showSession(old as SessionRow);
+      } else setSession(null);
     }
-  }, [roomId, showSession]);
+  }, [roomId, showSession, noteDb]);
 
   // Follow the room's session live.
+  const followedRoom = useRef<string | null>(null);
   useEffect(() => {
     if (!roomId) {
-      setSession(null);
-      setWorkout(null);
-      versionRef.current = null;
+      // Clear only when the TV really left a room (unpaired), not on the first
+      // render, before a restored snapshot has set the room.
+      if (followedRoom.current) {
+        setSession(null);
+        setWorkout(null);
+        versionRef.current = null;
+      }
+      followedRoom.current = null;
       return;
     }
+    followedRoom.current = roomId;
     const db = supabase();
     let channel: RealtimeChannel | null = null;
     let stopped = false;
@@ -213,6 +290,7 @@ export default function TvPage() {
       channel = db
         .channel(`tv-${roomId}`)
         .on("postgres_changes", { event: "*", schema: "public", table: "sessions", filter: `room_id=eq.${roomId}` }, (p) => {
+          noteDb(p.new as SessionRow);
           void showSession(p.new as SessionRow);
         })
         .subscribe((s) => {
@@ -231,7 +309,7 @@ export default function TvPage() {
       window.clearInterval(timer);
       if (channel) void db.removeChannel(channel);
     };
-  }, [roomId, showSession, loadRoomSession]);
+  }, [roomId, showSession, loadRoomSession, noteDb]);
 
   // The remote's commands: show them at once, then store them. If a phone got
   // there first, the database returns the latest session and we show that.
@@ -244,6 +322,7 @@ export default function TvPage() {
       setSession(optimistic);
       void sendCommand(supabase(), current, workout, command, clock.current(), next)
         .then((r) => {
+          if (r.session) noteDb(r.session);
           if (r.ok) return;
           // Rejected: put back the database's version, even if it is "older" than our guess.
           if (r.session) {
@@ -253,8 +332,81 @@ export default function TvPage() {
         })
         .catch(() => void loadRoomSession());
     },
-    [workout, showSession, loadRoomSession],
+    [workout, showSession, loadRoomSession, noteDb],
   );
+
+  // Offline, this TV is where the class lives. Once the database answers again,
+  // write back anything newer; if the database is newer, show that instead.
+  useEffect(() => {
+    if (!roomId) return;
+    let aheadSince: number | null = null;
+    let busy = false;
+    const timer = window.setInterval(async () => {
+      const cur = sessionRef.current;
+      const known = dbSeq.current;
+      if (!cur || !known || known.id !== cur.id || cur.seq <= known.seq) {
+        aheadSince = null;
+        return;
+      }
+      aheadSince ??= Date.now();
+      if (busy || Date.now() - aheadSince < SYNC_AFTER_MS) return;
+      busy = true;
+      try {
+        const { data, error } = await supabase().rpc("session_sync", { p_session_id: cur.id, p_state: cur.state });
+        if (error) return; // still offline
+        const row = (data as { session?: SessionRow }).session;
+        if (row) {
+          noteDb(row);
+          if (!(data as { ok: boolean }).ok) void showSession(row);
+        }
+        aheadSince = null;
+      } finally {
+        busy = false;
+      }
+    }, SYNC_CHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [roomId, noteDb, showSession]);
+
+  // Phones on the gym Wi-Fi can link straight to this TV.
+  const displayId = status.kind === "paired" ? status.displayId : null;
+  useEffect(() => {
+    setPhoneLinks(0);
+    if (!roomId || !displayId) return;
+    const host = new DirectHost(supabase(), roomId, displayId, {
+      command: (msg: CommandMsg): Omit<AckMsg, "t" | "id"> => {
+        const cur = sessionRef.current;
+        if (!cur || cur.id !== msg.sessionId) return { ok: false, reason: "other-session", session: cur };
+        if (cur.seq !== msg.expectedSeq) return { ok: false, reason: "stale", session: cur };
+        if (!msg.state || msg.state.seq !== msg.expectedSeq + 1) return { ok: false, reason: "invalid", session: cur };
+        const next: SessionRow = { ...cur, state: msg.state, seq: msg.state.seq, status: msg.state.status };
+        sessionRef.current = next;
+        setSession(next);
+        return { ok: true, session: next };
+      },
+      change: setPhoneLinks,
+    });
+    hostRef.current = host;
+    void host.start();
+    return () => {
+      host.stop();
+      if (hostRef.current === host) hostRef.current = null;
+    };
+  }, [roomId, displayId]);
+
+  // Tell linked phones about every change, wherever it came from; and keep a
+  // snapshot so a reload resumes at once.
+  useEffect(() => {
+    if (!session) return;
+    hostRef.current?.broadcast(session);
+    if (status.kind === "paired" && workout && versionRef.current === session.workout_version_id) {
+      try {
+        const snap: Snapshot = { status, session, workout, clockOffsetMs: clockOffset.current };
+        localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(snap));
+      } catch {
+        // storage full or blocked: reloads just take a moment longer
+      }
+    }
+  }, [session, workout, status]);
 
   const ready = status.kind === "paired" && session !== null && workout !== null;
 
@@ -277,6 +429,8 @@ export default function TvPage() {
 
   const now = useCallback(() => clock.current(), []);
   const connectionLost = status.kind === "paired" && !(channelUp && serverUp);
+  const lostText =
+    phoneLinks > 0 ? "⚠ No internet · coach’s phone connected over Wi-Fi" : "⚠ Connection lost · still running";
 
   if (ready) {
     return (
@@ -287,7 +441,7 @@ export default function TvPage() {
         clock={now}
         commit={commit}
         silent={!playsAudio}
-        banner={connectionLost ? "⚠ Connection lost · still running" : null}
+        banner={connectionLost ? lostText : null}
         lobbyStartLabel="Press OK to start, or start from the coach’s phone"
       />
     );
@@ -343,7 +497,11 @@ function sameStatus(a: Status, b: Status): boolean {
   if (a.kind === "unpaired" && b.kind === "unpaired") return a.code === b.code;
   if (a.kind === "paired" && b.kind === "paired") {
     return (
-      a.roomId === b.roomId && a.roomName === b.roomName && a.displayName === b.displayName && a.playsAudio === b.playsAudio
+      a.roomId === b.roomId &&
+      a.roomName === b.roomName &&
+      a.displayName === b.displayName &&
+      a.displayId === b.displayId &&
+      a.playsAudio === b.playsAudio
     );
   }
   return true;

@@ -112,8 +112,9 @@ export default function RemotePage() {
   }, [db, load]);
 
   const now$ = useCallback(() => clock.current(), []);
-  const room = useRoomSession(db, load === "ready" ? roomId : null, now$);
   const displays = useRoomDisplays(db, load === "ready" ? roomId : null);
+  const displayIds = useMemo(() => displays.map((d) => d.id), [displays]);
+  const room = useRoomSession(db, load === "ready" ? roomId : null, now$, displayIds);
 
   const { session, workout } = room;
   const live = !!session && !!workout && (session.status === "running" || session.status === "paused");
@@ -168,7 +169,7 @@ export default function RemotePage() {
 
   const roomName = rooms.find((r) => r.id === roomId)?.name ?? "";
   const tvs = summarizeTvs(displays, now);
-  const status = <StatusLine link={room.link} tvs={tvs} />;
+  const status = <StatusLine link={room.link} tvs={tvs} direct={room.direct} tvCount={displays.length} />;
 
   if (rooms.length === 0) {
     return (
@@ -232,14 +233,31 @@ export default function RemotePage() {
   );
 }
 
-function StatusLine(props: { link: LinkState; tvs: TvSummary }) {
+function StatusLine(props: { link: LinkState; tvs: TvSummary; direct: number; tvCount: number }) {
+  const online = props.link === "live";
   const linkText =
-    props.link === "live" ? "Connected" : props.link === "connecting" ? "Connecting…" : props.link === "reconnecting" ? "Reconnecting…" : "No internet";
-  const linkTone = props.link === "live" ? "ok" : props.link === "offline" ? "bad" : "warn";
+    props.link === "live" ? "Internet" : props.link === "connecting" ? "Connecting…" : props.link === "reconnecting" ? "Reconnecting…" : "No internet";
+  const linkTone = online ? "ok" : props.link === "offline" ? "bad" : "warn";
+  // The direct link is what keeps control when the internet drops.
+  const wifiText =
+    props.direct > 0
+      ? props.tvCount > 1
+        ? `Wi-Fi link to ${props.direct} of ${props.tvCount} TVs`
+        : "Wi-Fi link to TV"
+      : online
+        ? "No Wi-Fi link yet"
+        : "No Wi-Fi link";
+  const wifiTone = props.direct > 0 ? "ok" : online ? "" : "bad";
   return (
     <div className="status-line" role="status">
       <span className={`pill ${linkTone}`}>{linkText}</span>
-      <span className={`pill ${props.tvs.tone}`}>{props.tvs.text}</span>
+      <span className={`pill ${wifiTone}`}>{wifiText}</span>
+      {/* TV heartbeats need the internet; with only the Wi-Fi link, say what we know. */}
+      {online || props.direct === 0 ? (
+        <span className={`pill ${props.tvs.tone}`}>{props.tvs.text}</span>
+      ) : (
+        <span className="pill ok">Controlling the TV over Wi-Fi</span>
+      )}
     </div>
   );
 }

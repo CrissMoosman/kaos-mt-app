@@ -526,3 +526,81 @@ describe("rooms and sound TVs", () => {
     expect(byMember.data).toEqual([]);
   });
 });
+
+describe("offline catch-up and the direct-link channel", () => {
+  let tvC: { db: SupabaseClient; id: string };
+  let liveId = "";
+  let state: SessionState;
+
+  beforeAll(async () => {
+    tvC = await tv();
+    const code = (await tvC.db.rpc("display_status")).data.code as string;
+    const paired = await admin.db.rpc("pair_display", { p_code: code, p_room_id: roomId, p_name: "Offline TV" });
+    if (paired.error) throw paired.error;
+    const loaded = await coach.db.rpc("load_session", { p_room_id: roomId, p_version_id: versionId });
+    if (loaded.error) throw loaded.error;
+    liveId = loaded.data.id;
+    state = loaded.data.state as SessionState;
+  });
+
+  afterAll(async () => {
+    if (tvC) await service.auth.admin.deleteUser(tvC.id);
+  });
+
+  it("takes a TV's newer offline state, and logs it", async () => {
+    // Offline, the TV started the class and skipped twice: three commands ahead.
+    let s = apply(base, state, { type: "start" }, Date.now()).state;
+    s = apply(base, s, { type: "next" }, Date.now()).state;
+    s = apply(base, s, { type: "next" }, Date.now()).state;
+    expect(s.seq).toBe(3);
+    const { data, error } = await tvC.db.rpc("session_sync", { p_session_id: liveId, p_state: s });
+    expect(error).toBeNull();
+    expect(data).toMatchObject({ ok: true, session: { seq: 3, status: "running" } });
+    const ev = await coach.db.from("session_events").select("type, sender").eq("session_id", liveId).eq("seq", 3).single();
+    expect(ev.data).toEqual({ type: "sync", sender: tvC.id });
+    state = data.session.state;
+  });
+
+  it("keeps the database's state when the offline one isn't newer", async () => {
+    const older = { ...state, seq: 2, status: "paused" };
+    const { data } = await tvC.db.rpc("session_sync", { p_session_id: liveId, p_state: older });
+    expect(data).toMatchObject({ ok: false, reason: "stale", session: { seq: 3, status: "running" } });
+  });
+
+  it("refuses a sync from anyone outside the room", async () => {
+    const newer = { ...state, seq: 9 };
+    expect((await stranger.db.rpc("session_sync", { p_session_id: liveId, p_state: newer })).error).not.toBeNull();
+    expect((await member.db.rpc("session_sync", { p_session_id: liveId, p_state: newer })).error).not.toBeNull();
+  });
+
+  async function join(db: SupabaseClient, topic: string) {
+    await db.realtime.setAuth();
+    const got: unknown[] = [];
+    const channel = db.channel(topic, { config: { private: true, broadcast: { self: false } } });
+    channel.on("broadcast", { event: "signal" }, (m) => got.push(m.payload));
+    const status = await new Promise<string>((resolve) => {
+      channel.subscribe((s) => {
+        if (s !== "CLOSED") resolve(s);
+      });
+      setTimeout(() => resolve("TIMEOUT"), 8000);
+    });
+    return { channel, status, got };
+  }
+
+  it("lets the room's coach and TV swap set-up messages, and keeps strangers out", async () => {
+    const topic = `direct:${roomId}`;
+    const [tvSide, coachSide, outsider] = await Promise.all([join(tvC.db, topic), join(coach.db, topic), join(stranger.db, topic)]);
+    try {
+      expect(tvSide.status).toBe("SUBSCRIBED");
+      expect(coachSide.status).toBe("SUBSCRIBED");
+      expect(outsider.status).not.toBe("SUBSCRIBED");
+
+      await coachSide.channel.send({ type: "broadcast", event: "signal", payload: { kind: "offer", from: "phone-1" } });
+      for (let i = 0; i < 50 && tvSide.got.length === 0; i++) await new Promise((r) => setTimeout(r, 100));
+      expect(tvSide.got).toEqual([{ kind: "offer", from: "phone-1" }]);
+      expect(outsider.got).toEqual([]);
+    } finally {
+      for (const side of [tvSide, coachSide, outsider]) await side.channel.unsubscribe();
+    }
+  }, 20_000);
+});

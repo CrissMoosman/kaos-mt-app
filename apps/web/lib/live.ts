@@ -5,16 +5,19 @@ import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
 import { apply, compile, type Command, type Workout } from "@kaos/engine";
 import { PREP_SEC } from "@/components/tv/TvPlayer";
 import { sendCommand, type DisplayRow, type SessionRow } from "./db";
+import { DirectClient, type AckMsg } from "./direct";
 
 export { TV_SILENT_AFTER_MS, summarizeTvs, type TvSummary } from "./tvStatus";
 
 /** How the phone is connected to the room right now. */
 export type Link = "connecting" | "live" | "reconnecting" | "offline";
 
+/** How long to wait for the database once a TV has confirmed over Wi-Fi. */
+const WIFI_GRACE_MS = 1500;
 /** Safety net under Realtime: re-read this often. */
 const REFRESH_MS = 20_000;
 
-export type SendResult = { ok: true } | { ok: false; message: string };
+export type SendResult = { ok: true; via: "internet" | "wifi" } | { ok: false; message: string };
 
 /**
  * Follows the open session of one room: loads it and its workout, listens for
@@ -22,10 +25,19 @@ export type SendResult = { ok: true } | { ok: false; message: string };
  * the new state here) and are then stored; if another coach got there first,
  * the latest session from the database replaces the guess.
  */
-export function useRoomSession(db: SupabaseClient | null, roomId: string | null, clock: () => number) {
+export function useRoomSession(
+  db: SupabaseClient | null,
+  roomId: string | null,
+  clock: () => number,
+  /** The room's TVs, to open a direct Wi-Fi link to each. */
+  displayIds: string[] = [],
+) {
   const [session, setSession] = useState<SessionRow | null>(null);
   const [workout, setWorkout] = useState<Workout | null>(null);
   const [link, setLink] = useState<Link>("connecting");
+  /** How many TVs the phone has a direct Wi-Fi link to. */
+  const [direct, setDirect] = useState(0);
+  const directRef = useRef<DirectClient | null>(null);
   const sessionRef = useRef<SessionRow | null>(null);
   const versionRef = useRef<string | null>(null);
   const workoutRef = useRef<Workout | null>(null);
@@ -65,7 +77,8 @@ export function useRoomSession(db: SupabaseClient | null, roomId: string | null,
     const current = sessionRef.current;
     if (!row && current && current.status !== "ended") {
       // It ended (or was replaced) while we weren't listening.
-      const { data: old } = await db.from("sessions").select("*").eq("id", current.id).maybeSingle();
+      const { data: old, error: oldError } = await db.from("sessions").select("*").eq("id", current.id).maybeSingle();
+      if (oldError) return; // offline: keep what we have
       await show((old as SessionRow | null) ?? null, true);
       return;
     }
@@ -120,6 +133,32 @@ export function useRoomSession(db: SupabaseClient | null, roomId: string | null,
     };
   }, [db, roomId, refresh, show]);
 
+  // The direct Wi-Fi link to the room's TVs, opened while the internet is up.
+  useEffect(() => {
+    setDirect(0);
+    if (!db || !roomId) return;
+    const client = new DirectClient(db, roomId, {
+      state: (row) => {
+        // Only the session this phone follows, and only newer news.
+        const current = sessionRef.current;
+        if (current && current.id !== row.id && row.status === "ended") return;
+        void show(row);
+      },
+      change: setDirect,
+    });
+    directRef.current = client;
+    void client.start();
+    return () => {
+      client.stop();
+      if (directRef.current === client) directRef.current = null;
+    };
+  }, [db, roomId, show]);
+
+  const targets = displayIds.join(",");
+  useEffect(() => {
+    directRef.current?.setTargets(targets ? targets.split(",") : []);
+  }, [targets, roomId]);
+
   const send = useCallback(
     async (command: Command): Promise<SendResult> => {
       const current = sessionRef.current;
@@ -130,11 +169,35 @@ export function useRoomSession(db: SupabaseClient | null, roomId: string | null,
       if (!result.ok) return { ok: false, message: "That doesn’t apply right now." };
       sessionRef.current = { ...current, state: result.state, seq: result.state.seq, status: result.state.status };
       setSession(sessionRef.current);
-      try {
-        const r = await sendCommand(db, current, w, command, now, result.state);
+      // Both paths at once: over Wi-Fi straight to the TVs, and through the database.
+      const viaWifi =
+        directRef.current?.command({ sessionId: current.id, type: command.type, expectedSeq: current.seq, state: result.state }) ??
+        Promise.resolve(null);
+      const viaDb = sendCommand(db, current, w, command, now, result.state).then(
+        (r) => ({ kind: "db" as const, r }),
+        () => ({ kind: "db-failed" as const }),
+      );
+      // A dropped internet connection can take a long time to fail. If a TV has
+      // taken the command over Wi-Fi and the database still hasn't answered, go on.
+      const wifiFirst = viaWifi.then((ack) =>
+        ack?.ok
+          ? new Promise<{ kind: "wifi"; ack: AckMsg }>((resolve) => window.setTimeout(() => resolve({ kind: "wifi", ack }), WIFI_GRACE_MS))
+          : new Promise<never>(() => undefined),
+      );
+      const first = await Promise.race([viaDb, wifiFirst]);
+
+      if (first.kind === "wifi") {
+        void viaDb.then((d) => {
+          if (d.kind === "db" && d.r.session) void show(d.r.session);
+        });
+        if (first.ack.session) await show(first.ack.session, true);
+        return { ok: true, via: "wifi" };
+      }
+      if (first.kind === "db") {
+        const r = first.r;
         if (r.ok) {
           await show(r.session);
-          return { ok: true };
+          return { ok: true, via: "internet" };
         }
         if (r.session) await show(r.session, true);
         else await refresh();
@@ -142,10 +205,19 @@ export function useRoomSession(db: SupabaseClient | null, roomId: string | null,
           ok: false,
           message: r.reason === "stale" ? "Someone else changed it first. Showing the latest." : "The TV has moved on. Showing the latest.",
         };
-      } catch {
-        await show(current, true);
-        return { ok: false, message: "Couldn’t reach the server. Try again." };
       }
+      // No internet: the TV's answer over Wi-Fi decides.
+      const ack = await viaWifi;
+      if (ack?.ok) {
+        if (ack.session) await show(ack.session, true);
+        return { ok: true, via: "wifi" };
+      }
+      if (ack?.session) {
+        await show(ack.session, true);
+        return { ok: false, message: "The TV has moved on. Showing the latest." };
+      }
+      await show(current, true);
+      return { ok: false, message: "Couldn’t reach the TV or the server. Try again." };
     },
     [db, show, refresh],
   );
@@ -161,7 +233,7 @@ export function useRoomSession(db: SupabaseClient | null, roomId: string | null,
     [db, roomId, show],
   );
 
-  return { session, workout, link, send, load, refresh };
+  return { session, workout, link, direct, send, load, refresh };
 }
 
 /** The TVs in a room, kept live, for the remote's status line. */

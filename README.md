@@ -53,6 +53,24 @@ Workout builder and gym TV timer for KAOSMT. Spec: "KAOSMT Workout System: Techn
 - The engine has "add rest": during work it adds a rest after the current exercise; during rest it
   makes that rest longer.
 
+### Week 6: class keeps running when the internet drops
+
+- Direct link: while online, the phone opens a WebRTC data channel to each TV in the room over the
+  gym Wi-Fi, set up on the private Realtime channel `direct:<room id>` (only the room's coaches and its
+  TVs can use it). Local addresses only: no STUN/TURN servers. Commands go over both paths; with no
+  internet the TV takes them over Wi-Fi and sends its state back, so the phone keeps mirroring it.
+- Catch-up: the TV tracks the newest seq the database has confirmed. When it holds newer state (offline
+  commands from the phone or its own remote) it writes it back with `session_sync`; the higher seq wins,
+  a tie keeps the database's.
+- Reloads: the TV saves a snapshot (session, workout, clock offset) in the browser and resumes from it at
+  once, even offline. In production a service worker (`public/sw.js`) caches the TV pages and their code,
+  so `/tv` opens with no internet at all. After a reload, press OK to turn the sound back on.
+- Limits: the link must open while the internet is up; it needs a Wi-Fi network that lets devices reach
+  each other (guest networks often don't). A phone that arrives after the internet is down can't take
+  control until it's back; the TV's own remote still works.
+- `npm run build` then the `web-prod` entry in `.claude/launch.json` serves the production build on port
+  3000, to test the service worker. Delete `apps/web/.next` before going back to `npm run dev`.
+
 How commands work: the phone or TV runs the engine to work out the new state, then `session_command`
 stores it only if nobody else changed the session first. Two people pressing Next at once skip one
 segment, not two.
