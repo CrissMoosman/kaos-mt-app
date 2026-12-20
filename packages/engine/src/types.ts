@@ -16,6 +16,8 @@ export interface BlockExercise {
   equipment?: string[];
   /** Bodyweight version for members training at home without a kettlebell. */
   bodyweightAlternative?: string;
+  /** Set on a swapped exercise: the kettlebell move it replaces. */
+  swappedFrom?: string;
 }
 
 export interface Block {

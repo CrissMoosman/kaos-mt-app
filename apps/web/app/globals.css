@@ -1603,3 +1603,184 @@ li.dragging .ex-row {
   width: 100%;
   margin: 0 0 10px;
 }
+
+/* ---------- Member app (phones first) ---------- */
+
+.page.member {
+  max-width: 560px;
+  padding: 20px 18px 96px;
+}
+
+.member-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.waiver-text {
+  white-space: pre-wrap;
+  max-height: 48vh;
+  overflow-y: auto;
+  border: 1px solid var(--faint);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin: 12px 0 8px;
+  background: #0d0d0d;
+  line-height: 1.55;
+  -webkit-overflow-scrolling: touch;
+}
+
+.waiver-text.open {
+  max-height: none;
+}
+
+.check {
+  display: flex;
+  align-items: flex-start;
+  margin: 16px 0;
+  font-size: 17px;
+}
+
+.check input {
+  width: 22px;
+  height: 22px;
+  margin: 2px 12px 0 0;
+  flex: none;
+}
+
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 4px 0 14px;
+}
+
+.chip {
+  font: inherit;
+  font-size: 14px;
+  border: 1px solid var(--faint);
+  background: transparent;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 7px 13px;
+  margin: 0 8px 8px 0;
+  cursor: pointer;
+}
+
+.chip.on {
+  background: var(--red);
+  border-color: var(--red);
+}
+
+.member-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.member-card {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: #141414;
+  border: 1px solid var(--faint);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin-bottom: 10px;
+  cursor: pointer;
+}
+
+.member-card-name {
+  display: block;
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.member-total {
+  font-size: 44px;
+  font-weight: 800;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #141414;
+  border: 1px solid var(--faint);
+  border-radius: 12px;
+  padding: 12px 16px;
+  margin: 14px 0;
+  cursor: pointer;
+}
+
+.switch-row > span {
+  display: flex;
+  flex-direction: column;
+  margin-right: 14px;
+}
+
+.switch-row input {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  accent-color: var(--red);
+}
+
+.member-blocks {
+  list-style: none;
+  padding: 0;
+  margin: 18px 0;
+}
+
+.member-blocks > li {
+  border-left: 3px solid var(--red);
+  padding: 6px 0 6px 12px;
+  margin-bottom: 12px;
+}
+
+.member-blocks > li.rest {
+  border-left-color: var(--faint);
+  color: var(--dim);
+}
+
+.member-blocks ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.member-block-head {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 700;
+}
+
+.member-start {
+  position: sticky;
+  bottom: 16px;
+}
+
+/* ---------- Coach: members ---------- */
+
+.member-table td,
+.member-table th {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--faint);
+  vertical-align: top;
+}
+
+.member-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.waiver-editor textarea {
+  min-height: 220px;
+  font-family: inherit;
+}

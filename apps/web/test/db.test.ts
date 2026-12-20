@@ -604,3 +604,194 @@ describe("offline catch-up and the direct-link channel", () => {
     }
   }, 20_000);
 });
+
+describe("members: GymDesk roster, waiver and access", () => {
+  let joiner: { db: SupabaseClient; id: string };
+  let unknown: { db: SupabaseClient; id: string };
+  let lapsed: { db: SupabaseClient; id: string };
+  let leaver: { db: SupabaseClient; id: string };
+  const email = (name: string) => `${name}-${run}@example.test`;
+  let waiver1 = "";
+  let waiver2 = "";
+
+  beforeAll(async () => {
+    [joiner, unknown, lapsed, leaver] = await Promise.all([person("joiner"), person("unknown"), person("lapsed"), person("leaver")]);
+  });
+  afterAll(async () => {
+    for (const p of [joiner, unknown, lapsed, leaver]) if (p) await service.auth.admin.deleteUser(p.id).catch(() => undefined);
+  });
+
+  const roster = (active: { joiner?: boolean; leaver?: boolean } = {}) => [
+    { id: "gd-joiner", email: email("joiner").toUpperCase(), name: "Jo Iner", plan: "Remote", active: active.joiner ?? true },
+    { id: "gd-lapsed", email: email("lapsed"), name: "Lapsed Member", plan: "Remote", active: false },
+    { id: "gd-leaver", email: email("leaver"), name: "Lee Ver", plan: "Remote", active: active.leaver ?? true },
+    { id: "", email: "no-id@example.test", active: true },
+  ];
+  const appStatus = async (db: SupabaseClient) => {
+    const { data, error } = await db.rpc("member_app_status", { p_org: gymId });
+    if (error) throw error;
+    return data as { access: string; waiver: { id: string; version: number } | null; waiverAccepted: boolean };
+  };
+  const library = (db: SupabaseClient) => db.rpc("home_library", { p_org: gymId });
+
+  it("syncs the roster from the server or the gym's staff, nobody else", async () => {
+    const r = await service.rpc("apply_gymdesk_roster", { p_org: gymId, p_members: roster(), p_full: true });
+    expect(r.error).toBeNull();
+    expect(r.data).toMatchObject({ received: 3, active: 2, removed: 0 });
+    expect((await coach.db.rpc("apply_gymdesk_roster", { p_org: gymId, p_members: roster(), p_full: true })).error).toBeNull();
+    expect((await member.db.rpc("apply_gymdesk_roster", { p_org: gymId, p_members: [] })).error).not.toBeNull();
+    expect((await stranger.db.rpc("apply_gymdesk_roster", { p_org: gymId, p_members: [] })).error).not.toBeNull();
+    expect((await member.db.from("gymdesk_roster").select("email").eq("organization_id", gymId)).data).toEqual([]);
+  });
+
+  it("lets an active GymDesk member in by email, and nobody else", async () => {
+    expect(await appStatus(joiner.db)).toMatchObject({ access: "member", waiver: null, waiverAccepted: false });
+    expect((await appStatus(unknown.db)).access).toBe("not_found");
+    expect((await appStatus(lapsed.db)).access).toBe("removed");
+    expect((await appStatus(coach.db)).access).toBe("staff");
+    expect((await screen.db.rpc("member_app_status", { p_org: gymId })).error).not.toBeNull();
+    const row = await service.from("organization_members").select("role, status, gymdesk_member_id").eq("user_id", joiner.id).single();
+    expect(row.data).toEqual({ role: "member", status: "active", gymdesk_member_id: "gd-joiner" });
+  });
+
+  it("keeps every workout closed until the waiver is accepted (acceptance test 20)", async () => {
+    expect((await library(joiner.db)).error?.message).toMatch(/waiver/);
+    expect((await joiner.db.from("workout_versions").select("id").eq("organization_id", gymId)).data).toEqual([]);
+
+    expect((await coach.db.rpc("publish_waiver", { p_org: gymId, p_title: "Waiver", p_body: "Train at your own risk." })).error).not.toBeNull();
+    const w = await admin.db.rpc("publish_waiver", { p_org: gymId, p_title: "KAOSMT waiver", p_body: "Train at your own risk." });
+    expect(w.error).toBeNull();
+    waiver1 = w.data.id;
+    expect(await appStatus(joiner.db)).toMatchObject({ waiver: { id: waiver1, version: 1 }, waiverAccepted: false });
+
+    const tooShort = await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver1, p_typed_name: " J ", p_device: "test" });
+    expect(tooShort.error?.message).toMatch(/full name/);
+    const first = await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver1, p_typed_name: "Jo Iner", p_device: "test" });
+    expect(first.error).toBeNull();
+    const again = await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver1, p_typed_name: "Jo Iner", p_device: "test" });
+    expect(again.data.id).toBe(first.data.id);
+    const count = await service.from("waiver_acceptances").select("id", { count: "exact", head: true }).eq("user_id", joiner.id);
+    expect(count.count).toBe(1);
+
+    const lib = await library(joiner.db);
+    expect(lib.error).toBeNull();
+    expect((lib.data as { data: { name: string } }[]).map((v) => v.data.name)).toContain(workout.name);
+    expect((await joiner.db.from("workout_versions").select("id").eq("organization_id", gymId)).data!.length).toBeGreaterThan(0);
+  });
+
+  it("blocks everyone again when a new waiver version is published", async () => {
+    const w = await admin.db.rpc("publish_waiver", { p_org: gymId, p_title: "KAOSMT waiver", p_body: "Version two." });
+    waiver2 = w.data.id;
+    expect(w.data.version).toBe(2);
+    expect((await library(joiner.db)).error).not.toBeNull();
+    const old = await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver1, p_typed_name: "Jo Iner", p_device: "test" });
+    expect(old.error?.message).toMatch(/newer waiver/);
+    expect((await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver2, p_typed_name: "Jo Iner", p_device: "test" })).error).toBeNull();
+    expect((await library(joiner.db)).error).toBeNull();
+  });
+
+  it("never edits or deletes waivers or acceptances", async () => {
+    expect((await service.from("waivers").update({ body: "changed" }).eq("id", waiver1)).error?.message).toMatch(/can't be edited/);
+    expect((await service.from("waiver_acceptances").delete().eq("user_id", joiner.id)).error?.message).toMatch(/can't be edited/);
+    const mine = await joiner.db.from("waiver_acceptances").update({ typed_name: "Someone Else" }).eq("user_id", joiner.id).select("id");
+    expect(mine.data).toEqual([]);
+  });
+
+  it("keeps an acceptance when the account is deleted", async () => {
+    expect((await appStatus(leaver.db)).access).toBe("member");
+    const a = await leaver.db.rpc("accept_waiver", { p_waiver_id: waiver2, p_typed_name: "Lee Ver", p_device: "test" });
+    expect(a.error).toBeNull();
+    expect((await service.auth.admin.deleteUser(leaver.id)).error).toBeNull();
+    const kept = await service.from("waiver_acceptances").select("user_id, email, typed_name").eq("id", a.data.id).single();
+    expect(kept.data).toEqual({ user_id: null, email: email("leaver"), typed_name: "Lee Ver" });
+  });
+
+  it("lets a member read only their own records (acceptance test 14)", async () => {
+    await member.db.rpc("accept_waiver", { p_waiver_id: waiver2, p_typed_name: "Mem Ber", p_device: "test" });
+    const seen = await joiner.db.from("waiver_acceptances").select("user_id").eq("organization_id", gymId);
+    expect(new Set(seen.data!.map((r) => r.user_id))).toEqual(new Set([joiner.id]));
+    expect((await admin.db.from("waiver_acceptances").select("id").eq("organization_id", gymId)).data!.length).toBeGreaterThanOrEqual(3);
+
+    expect((await joiner.db.from("workouts").select("id").eq("organization_id", gymId)).data).toEqual([]);
+    expect((await joiner.db.from("workout_versions").select("id").eq("id", versionId)).data).toEqual([]);
+    expect((await joiner.db.from("sessions").select("id").eq("organization_id", gymId)).data).toEqual([]);
+    expect((await joiner.db.from("session_events").select("id").eq("organization_id", gymId)).data).toEqual([]);
+    expect((await joiner.db.from("organization_members").select("user_id").eq("organization_id", gymId)).data).toEqual([
+      { user_id: joiner.id },
+    ]);
+    const cmd = await joiner.db.rpc("session_command", {
+      p_session_id: sessionId, p_type: "pause", p_args: {}, p_expected_seq: 0, p_state: {},
+    });
+    expect(cmd.error).not.toBeNull();
+    expect((await joiner.db.rpc("member_list", { p_org: gymId })).error).not.toBeNull();
+  });
+
+  it("removes access at the next sync when GymDesk says so, and restores it (acceptance test 17)", async () => {
+    const drop = await service.rpc("apply_gymdesk_roster", {
+      p_org: gymId, p_members: roster().filter((m) => m.id !== "gd-joiner"), p_full: true,
+    });
+    expect(drop.data).toMatchObject({ removed: 1 });
+    expect((await appStatus(joiner.db)).access).toBe("removed");
+    expect((await library(joiner.db)).error).not.toBeNull();
+
+    const back = await service.rpc("apply_gymdesk_roster", { p_org: gymId, p_members: roster(), p_full: true });
+    expect(back.data).toMatchObject({ restored: 1 });
+    expect((await library(joiner.db)).error).toBeNull();
+  });
+
+  it("lets staff pause a member by hand, effective on their next request", async () => {
+    expect((await joiner.db.rpc("set_member_paused", { p_org: gymId, p_user_id: member.id, p_paused: true })).error).not.toBeNull();
+    expect((await coach.db.rpc("set_member_paused", { p_org: gymId, p_user_id: joiner.id, p_paused: true })).data).toBe("paused");
+    expect((await appStatus(joiner.db)).access).toBe("paused");
+    expect((await library(joiner.db)).error).not.toBeNull();
+    // A sync doesn't undo a coach's pause.
+    await service.rpc("apply_gymdesk_roster", { p_org: gymId, p_members: roster(), p_full: true });
+    expect((await appStatus(joiner.db)).access).toBe("paused");
+    expect((await coach.db.rpc("set_member_paused", { p_org: gymId, p_user_id: joiner.id, p_paused: false })).data).toBe("active");
+    expect((await library(joiner.db)).error).toBeNull();
+    expect((await coach.db.rpc("set_member_paused", { p_org: gymId, p_user_id: coach.id, p_paused: true })).error).not.toBeNull();
+  });
+
+  it("shows staff the member list with waiver status", async () => {
+    const list = await coach.db.rpc("member_list", { p_org: gymId });
+    expect(list.error).toBeNull();
+    const rows = list.data as { email: string; status: string; waiver_version: number | null; gymdesk_active: boolean | null }[];
+    expect(rows.find((r) => r.email === email("joiner"))).toMatchObject({ status: "active", waiver_version: 2, gymdesk_active: true });
+    expect(rows.find((r) => r.email === email("lapsed"))).toMatchObject({ status: "not signed in", gymdesk_active: false });
+  });
+
+  it("takes single-member events from the sync endpoint without touching anyone else", async () => {
+    const { POST } = await import("../app/api/gymdesk/sync/route");
+    const saved = { ...process.env };
+    process.env.GYMDESK_SYNC_SECRET = `test-secret-${run}-0123456789abcdef`;
+    process.env.NEXT_PUBLIC_SUPABASE_URL = status.API_URL;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = status.SERVICE_ROLE_KEY;
+    const gym = "00000000-0000-4000-8000-000000000001";
+    const before = await service.from("gymdesk_roster").select("gymdesk_member_id", { count: "exact", head: true }).eq("organization_id", gym).eq("active", true);
+    try {
+      const res = await POST(
+        new Request("http://localhost/api/gymdesk/sync", {
+          method: "POST",
+          headers: { authorization: `Bearer ${process.env.GYMDESK_SYNC_SECRET}` },
+          body: JSON.stringify({ member: { id: `evt-${run}`, email: email("event"), name: "Ev Ent", status: "Active" } }),
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ received: 1, full: false, removed: 0 });
+      const row = await service.from("gymdesk_roster").select("email, active").eq("organization_id", gym).eq("gymdesk_member_id", `evt-${run}`).single();
+      expect(row.data).toEqual({ email: email("event"), active: true });
+      const after = await service.from("gymdesk_roster").select("gymdesk_member_id", { count: "exact", head: true }).eq("organization_id", gym).eq("active", true);
+      expect(after.count).toBe((before.count ?? 0) + 1);
+    } finally {
+      await service.from("gymdesk_roster").delete().eq("organization_id", gym).eq("gymdesk_member_id", `evt-${run}`);
+      process.env = saved;
+    }
+  });
+
+  it("still lets a whole gym be deleted, waivers included", async () => {
+    const g = await service.from("organizations").insert({ name: `Gone ${run}`, slug: `gone-${run}` }).select("id").single();
+    const w = await service.from("waivers").insert({ organization_id: g.data!.id, version: 1, title: "W", body: "B" }).select("id").single();
+    expect(w.error).toBeNull();
+    expect((await service.from("organizations").delete().eq("id", g.data!.id)).error).toBeNull();
+  });
+});

@@ -11,6 +11,7 @@ export default function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mailbox, setMailbox] = useState<string | null>(null);
+  const [forMembers, setForMembers] = useState(false);
 
   useEffect(() => {
     if (!hasSupabase()) return;
@@ -18,8 +19,9 @@ export default function LoginPage() {
     void supabase()
       .auth.getSession()
       .then(({ data }) => {
-        if (data.session && !data.session.user.is_anonymous) window.location.replace("/coach");
+        if (data.session && !data.session.user.is_anonymous) window.location.replace(afterSignIn());
       });
+    setForMembers(afterSignIn().startsWith("/app"));
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
     if (/127\.0\.0\.1|localhost/.test(url)) setMailbox(`http://${window.location.hostname}:54324`);
   }, []);
@@ -52,7 +54,8 @@ export default function LoginPage() {
       <p className="brand">
         <Link href="/">KAOSMT</Link>
       </p>
-      <h1>Coach sign-in</h1>
+      <h1>{forMembers ? "Member sign-in" : "Coach sign-in"}</h1>
+      {forMembers && !sent && <p className="muted">Use the same email as your KAOSMT membership in GymDesk.</p>}
       {sent ? (
         <>
           <p>

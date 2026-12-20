@@ -4,7 +4,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { apply, compile, summarize, type Command, type SessionState, type Workout } from "@kaos/engine";
 import { PREP_SEC } from "@/components/tv/TvPlayer";
 
-export const GYM_ID = "00000000-0000-4000-8000-000000000001";
+import { GYM_ID } from "./gym";
+
+export { GYM_ID };
 
 export type Role = "admin" | "coach" | "member" | "display";
 

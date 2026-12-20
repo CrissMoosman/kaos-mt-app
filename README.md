@@ -75,6 +75,34 @@ How commands work: the phone or TV runs the engine to work out the new state, th
 stores it only if nobody else changed the session first. Two people pressing Next at once skip one
 segment, not two.
 
+### Week 7: members, the waiver and the home library
+
+- Who gets in: GymDesk owns sign-up and billing. The app keeps a copy of GymDesk's member list
+  (`gymdesk_roster`). A member signs in at `/app` with the same email; on first visit
+  `member_app_status` matches the email to an active roster entry and makes them a member.
+  Inactive in GymDesk → access removed at the next sync; active again → restored.
+  A coach's manual pause (coach page → Members) stays until a coach lifts it, whatever GymDesk says.
+- Getting the list in, two ways, both through `apply_gymdesk_roster`:
+  - Coach page → Members → Sync from GymDesk: upload GymDesk's member export (CSV). Columns are
+    matched loosely (email required; status, name, plan, id optional). "Full list" means anyone
+    missing loses access.
+  - `POST /api/gymdesk/sync` with `Authorization: Bearer $GYMDESK_SYNC_SECRET`: a whole list
+    (`{"members": [...]}`) or one change (`{"member": {...}}`), for Zapier or a GymDesk webhook if
+    available. Needs `SUPABASE_SERVICE_ROLE_KEY` and `GYMDESK_SYNC_SECRET` set on the server.
+    An empty full list is refused, so a bad export can't lock everyone out.
+  - Optional: set `organizations.settings.gymdesk_remote_plans` to a list of plan names, and only
+    those plans get app access. Without it, any active plan does.
+- Waiver: admins write and publish it on the coach page; published versions can't be edited.
+  Members must scroll to the end, tick the box and type their name; nothing opens until they do
+  (the database enforces it, not just the screen). A new version blocks everyone until they accept
+  it again. Acceptances are never edited or deleted, and survive account deletion with the user id
+  cleared. Admins can export them as CSV. **The text must come from KAOSMT's lawyer.**
+- Library: `home_library` returns the newest version of each home workout. Filters for length and
+  "No equipment". Before starting: total time, blocks, equipment and a "No kettlebell" switch
+  (`withoutKettlebell` in the engine) that swaps each kettlebell move for its bodyweight version,
+  keeping the timing. Start runs it in the offline TV player for now; the phone player is week 8.
+- Profile: the member can reread the waiver they signed.
+
 ## Running it locally
 
 Needs Docker Desktop running, and the Supabase command-line tool (`brew install supabase/tap/supabase`).
