@@ -43,6 +43,8 @@ export interface Workout {
   blocks: Block[];
   /** Rest inserted between blocks that don't set `restAfterSec` themselves. */
   autoRestSec?: number;
+  /** What the workout trains, for the member library's filter (see FOCUS_OPTIONS). */
+  focus?: string[];
 }
 
 export type SegmentKind = "prep" | "work" | "rest";

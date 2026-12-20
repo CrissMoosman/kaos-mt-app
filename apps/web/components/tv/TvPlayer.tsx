@@ -38,6 +38,8 @@ export type TvPlayerProps = {
   commit: (command: Command, next: SessionState) => void;
   /** Back to the lobby after the finish. Omitted when a coach decides what's next. */
   onReset?: () => void;
+  /** Back on the remote before starting, such as to a member's workout list. */
+  onLobbyBack?: () => void;
   /** Extra text for the top bar, such as the room name. */
   lobbyStartLabel?: string;
   /** Another TV in the room rings the bells; this one stays quiet. */
@@ -115,6 +117,7 @@ export function TvPlayer(props: TvPlayerProps) {
 
       if (s.status === "lobby") {
         if (code === K.ok || code === K.space) start();
+        else if (props.onLobbyBack && (code === K.back || code === K.escape || code === K.backspace)) props.onLobbyBack();
         else handled = false;
       } else if (finished) {
         if (onReset && (code === K.ok || code === K.space || code === K.back || code === K.escape)) onReset();
@@ -150,7 +153,7 @@ export function TvPlayer(props: TvPlayerProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [dispatch, start, onReset, flash, timeline]);
+  }, [dispatch, start, onReset, props.onLobbyBack, flash, timeline]);
 
   const pos = position(timeline, session, now);
   const banner = props.banner ?? (speed > 1 ? `${speed}× preview` : null);

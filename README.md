@@ -124,6 +124,25 @@ segment, not two.
 - Offline: in production the service worker also caches `/app` and `/app/play` (scope `/app`), so a
   member's workout reopens with no signal.
 
+### Finishing the MVP: TVs at home, Google and Apple sign-in, focus
+
+- A member's own TV (`/tv/home`): the TV's browser shows an 8-character code; the member types
+  it in the app under Profile → Show on a TV (`approve_tv_login`). The TV asks
+  `POST /api/tv-login` every 3 s with a secret only it holds (the database keeps just its hash);
+  once approved, the server hands it a one-time sign-in for that member (needs
+  `SUPABASE_SERVICE_ROLE_KEY`). Codes last 10 minutes and work once; access is checked again at
+  sign-in, so a paused member's code fails. Then the remote picks: ▲ ▼ and OK, No kettlebell, a
+  focus filter, Back from a workout's start screen, and Sign out of this TV. Finished workouts go
+  into the member's history like on the phone. A gym TV (paired, anonymous) that opens the page
+  is left alone.
+- Google and Apple: turn the providers on in Supabase Auth (dashboard → Authentication →
+  Providers; locally `supabase/config.jsonc`), add the site's address to the redirect allow list,
+  then set `NEXT_PUBLIC_AUTH_PROVIDERS=google,apple` to show the buttons. GymDesk still decides
+  access by email, so the Google or Apple email must match it (Apple: "Share My Email").
+- Focus: coaches tag home workouts in the builder (Cardio, Strength, Core, Conditioning,
+  Mobility, Full body, Striking). Tags are stored in the workout itself (`focus`), so each
+  published version keeps its own; members filter by them on the phone and the TV.
+
 ## Running it locally
 
 Needs Docker Desktop running, and the Supabase command-line tool (`brew install supabase/tap/supabase`).

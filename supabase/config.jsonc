@@ -379,6 +379,14 @@
     // `discord`, `facebook`, `github`, `gitlab`, `google`, `keycloak`, `linkedin_oidc`, `notion`, `twitch`,
     // `twitter`, `x`, `slack_oidc`, `spotify`, `workos`, `zoom`.
     "external": {
+      // Member sign-in with Google: set to true, and set the client id and secret in the shell,
+      // before `supabase start`. In production, turn it on in the Supabase dashboard instead.
+      "google": {
+        "enabled": false,
+        "client_id": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)",
+        "secret": "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)",
+        "skip_nonce_check": true
+      },
       "apple": {
         "enabled": false,
         "client_id": "",

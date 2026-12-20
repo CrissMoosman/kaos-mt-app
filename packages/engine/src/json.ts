@@ -95,6 +95,10 @@ export function parseWorkoutJson(json: string, options: ParseOptions = {}): Pars
   };
   const autoRest = seconds(root.autoRestSec, "autoRestSec", warnings);
   if (autoRest !== undefined) workout.autoRestSec = autoRest;
+  if (Array.isArray(root.focus)) {
+    const focus = root.focus.filter((f): f is string => typeof f === "string" && f.trim() !== "").map((f) => f.trim());
+    if (focus.length) workout.focus = focus;
+  }
   if (root.blocks.length > 0 && blocks.length === 0) warnings.push("No usable blocks yet.");
   return { workout, warnings };
 }

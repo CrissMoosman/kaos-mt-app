@@ -19,6 +19,10 @@ export default function Home() {
           <span className="muted"> for members training at home: sign in with your GymDesk email</span>
         </li>
         <li>
+          <Link href="/tv/home">Member’s own TV</Link>
+          <span className="muted"> open on a smart TV at home; it shows a code to type in the member app</span>
+        </li>
+        <li>
           <Link href="/tv">TV screen</Link>
           <span className="muted"> open this on the gym TV; it shows a pairing code the first time</span>
         </li>

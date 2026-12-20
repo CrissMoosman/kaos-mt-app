@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  FOCUS_OPTIONS,
+  parseWorkoutJson,
+  workoutFocus,
   EXAMPLE_WORKOUT_TEXT,
   compile,
   isKettlebell,
@@ -63,5 +66,28 @@ describe("equipment swaps (acceptance test 16)", () => {
 
   it("lists equipment kettlebell first", () => {
     expect(workoutEquipment(home)[0]).toBe("Kettlebell");
+  });
+});
+
+describe("focus tags", () => {
+  const base: Workout = { id: "f", name: "Focus", blocks: [] };
+
+  it("orders known tags, drops blanks and repeats, keeps custom ones last", () => {
+    expect(workoutFocus({ ...base, focus: ["core", " Cardio ", "Hips", "", "Core", "Strength"] })).toEqual([
+      "Cardio",
+      "Strength",
+      "core",
+      "Hips",
+    ]);
+  });
+
+  it("is empty for a workout without tags", () => {
+    expect(workoutFocus(base)).toEqual([]);
+    expect(FOCUS_OPTIONS).toContain("Cardio");
+  });
+
+  it("comes through a JSON import", () => {
+    const { workout } = parseWorkoutJson(JSON.stringify({ name: "J", focus: ["Core", 3, " "], blocks: [] }));
+    expect(workout.focus).toEqual(["Core"]);
   });
 });

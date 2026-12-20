@@ -10,6 +10,7 @@ import {
   usesKettlebell,
   withoutKettlebell,
   workoutEquipment,
+  workoutFocus,
   type Workout,
 } from "@kaos/engine";
 import { hasSupabase, supabase } from "@/lib/supabase";
@@ -329,8 +330,17 @@ function Library(props: { library: VersionRow[]; staff: boolean; onOpen: (id: st
     const p = readPlay();
     setUnfinished(p && !p.recorded && p.state.status !== "lobby" ? p : null);
   }, []);
+  const [focus, setFocus] = useState<string | null>(null);
+  const focusTags = useMemo(() => {
+    const all = new Set<string>();
+    for (const v of props.library) for (const f of workoutFocus(v.data)) all.add(f);
+    return [...all];
+  }, [props.library]);
   const shown = props.library.filter(
-    (v) => test(v.total_ms / 60000) && (!noEquipment || equipmentWithoutKettlebell(v.data).length === 0),
+    (v) =>
+      test(v.total_ms / 60000) &&
+      (!noEquipment || equipmentWithoutKettlebell(v.data).length === 0) &&
+      (!focus || workoutFocus(v.data).includes(focus)),
   );
 
   return (
@@ -367,6 +377,18 @@ function Library(props: { library: VersionRow[]; staff: boolean; onOpen: (id: st
           No equipment
         </button>
       </div>
+      {focusTags.length > 0 && (
+        <div className="filter-row" aria-label="Focus">
+          <button className={`chip${focus === null ? " on" : ""}`} onClick={() => setFocus(null)}>
+            Any focus
+          </button>
+          {focusTags.map((f) => (
+            <button key={f} className={`chip${focus === f ? " on" : ""}`} onClick={() => setFocus(focus === f ? null : f)}>
+              {f}
+            </button>
+          ))}
+        </div>
+      )}
       {props.library.length === 0 && <p className="muted">No home workouts yet. Your coaches are on it.</p>}
       {props.library.length > 0 && shown.length === 0 && <p className="muted">Nothing matches. Try another filter.</p>}
       <ul className="member-list">
@@ -379,6 +401,7 @@ function Library(props: { library: VersionRow[]; staff: boolean; onOpen: (id: st
                 <span className="muted small">
                   {Math.round(v.total_ms / 60000)} min · {v.data.blocks.filter((b) => b.type !== "rest").length} blocks
                   {kb ? " · kettlebell or bodyweight" : v.equipment.length ? ` · ${v.equipment.join(", ")}` : " · no equipment"}
+                  {workoutFocus(v.data).length > 0 && ` · ${workoutFocus(v.data).join(", ")}`}
                 </span>
               </button>
             </li>
@@ -496,14 +519,20 @@ function Profile(props: { db: ReturnType<typeof supabase>; email: string; staff:
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    void db
-      .from("waiver_acceptances")
-      .select("waiver_id, waiver_version, typed_name, accepted_at")
-      .eq("organization_id", GYM_ID)
-      .order("waiver_version", { ascending: false })
-      .limit(1)
-      .maybeSingle()
-      .then(({ data }) => setSigned((data as Signed | null) ?? null));
+    void (async () => {
+      // Staff can read every member's acceptance: ask for this user's own.
+      const { data: auth } = await db.auth.getUser();
+      if (!auth.user) return;
+      const { data } = await db
+        .from("waiver_acceptances")
+        .select("waiver_id, waiver_version, typed_name, accepted_at")
+        .eq("organization_id", GYM_ID)
+        .eq("user_id", auth.user.id)
+        .order("waiver_version", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      setSigned((data as Signed | null) ?? null);
+    })();
   }, [db]);
 
   const read = async () => {
@@ -535,12 +564,54 @@ function Profile(props: { db: ReturnType<typeof supabase>; email: string; staff:
       ) : (
         !props.staff && <p className="muted">No signed waiver found.</p>
       )}
+      <ShowOnTv db={db} />
       <p className="muted small">Your membership and billing are managed in GymDesk.</p>
       <button className="btn secondary" onClick={() => void props.onSignOut()}>
         Sign out
       </button>
       {!props.staff && <DeleteAccount db={db} />}
     </>
+  );
+}
+
+/** Signs the member's own smart TV in: the TV at /tv/home shows the code. */
+function ShowOnTv(props: { db: ReturnType<typeof supabase> }) {
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const approve = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setResult(null);
+    const { data, error } = await props.db.rpc("approve_tv_login", { p_code: code });
+    setBusy(false);
+    if (error) return setResult({ ok: false, text: errorText(error) });
+    const r = data as { ok: boolean; reason?: string };
+    setResult(r.ok ? { ok: true, text: "Done. Your TV is signing in." } : { ok: false, text: r.reason ?? "That didn’t work." });
+    if (r.ok) setCode("");
+  };
+  const origin = typeof window === "undefined" ? "" : window.location.host;
+  return (
+    <div className="card tv-code-card">
+      <h2>Show on a TV</h2>
+      <p className="muted small">
+        On your smart TV’s web browser, open <strong>{origin}/tv/home</strong>. Type the code it shows here.
+      </p>
+      <form className="pair-form" onSubmit={(e) => void approve(e)}>
+        <input
+          aria-label="Code on the TV"
+          placeholder="ABCD-EFGH"
+          autoCapitalize="characters"
+          autoComplete="off"
+          value={code}
+          onChange={(e) => setCode(e.target.value.toUpperCase())}
+        />
+        <button className="btn" disabled={busy || code.replace(/[^A-Za-z0-9]/g, "").length < 8}>
+          {busy ? "Checking…" : "Sign the TV in"}
+        </button>
+      </form>
+      {result && <p className={result.ok ? "ok-text" : "error"}>{result.text}</p>}
+    </div>
   );
 }
 

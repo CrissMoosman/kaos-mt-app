@@ -922,3 +922,92 @@ describe("member training: clips, history and leaving", () => {
     expect(kept.data).toEqual({ user_id: null, typed_name: "Tra Inee" });
   });
 });
+
+describe("members' own TVs: sign in with a code", () => {
+  let viewer: { db: SupabaseClient; id: string };
+  let unsigned: { db: SupabaseClient; id: string };
+  let n = 0;
+  const pollHash = () => `${run}${String(++n).padStart(4, "0")}`.padEnd(64, "a").replace(/[^0-9a-f]/g, "b");
+  const start = async (hash: string) => {
+    const r = await service.rpc("tv_login_start", { p_org: gymId, p_poll_hash: hash });
+    if (r.error) throw r.error;
+    return r.data as { code: string; expiresAt: string };
+  };
+
+  beforeAll(async () => {
+    [viewer, unsigned] = await Promise.all([person("viewer"), person("unsigned")]);
+    await service.rpc("apply_gymdesk_roster", {
+      p_org: gymId,
+      p_members: [
+        { id: `gd-viewer-${run}`, email: `viewer-${run}@example.test`, name: "Vi Ewer", active: true },
+        { id: `gd-unsigned-${run}`, email: `unsigned-${run}@example.test`, name: "Un Signed", active: true },
+      ],
+      p_full: false,
+    });
+    const s = await viewer.db.rpc("member_app_status", { p_org: gymId });
+    await unsigned.db.rpc("member_app_status", { p_org: gymId });
+    const a = await viewer.db.rpc("accept_waiver", { p_waiver_id: s.data.waiver.id, p_typed_name: "Vi Ewer", p_device: "test" });
+    if (a.error) throw a.error;
+  });
+  afterAll(async () => {
+    for (const p of [viewer, unsigned]) if (p) await service.auth.admin.deleteUser(p.id).catch(() => undefined);
+  });
+
+  it("only the server can make codes or collect a sign-in", async () => {
+    for (const db of [viewer.db, screen.db, newClient()]) {
+      expect((await db.rpc("tv_login_start", { p_org: gymId, p_poll_hash: pollHash() })).error).not.toBeNull();
+      expect((await db.rpc("tv_login_claim", { p_poll_hash: pollHash() })).error).not.toBeNull();
+      expect((await db.from("tv_logins").select("id")).data ?? []).toEqual([]);
+    }
+  });
+
+  it("makes an 8-character code that's easy to read off a TV", async () => {
+    const { code, expiresAt } = await start(pollHash());
+    expect(code).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/);
+    expect(Date.parse(expiresAt) - Date.now()).toBeGreaterThan(9 * 60_000);
+  });
+
+  it("signs the TV in as the member who approved it, once", async () => {
+    const hash = pollHash();
+    const { code } = await start(hash);
+    expect((await service.rpc("tv_login_claim", { p_poll_hash: hash })).data.status).toBe("waiting");
+
+    const typed = `${code.slice(0, 4).toLowerCase()}-${code.slice(4)}`;
+    expect((await viewer.db.rpc("approve_tv_login", { p_code: typed })).data).toEqual({ ok: true });
+    expect((await viewer.db.rpc("approve_tv_login", { p_code: code })).data.ok).toBe(false);
+
+    const claim = await service.rpc("tv_login_claim", { p_poll_hash: hash });
+    expect(claim.data).toEqual({ status: "approved", userId: viewer.id, email: `viewer-${run}@example.test` });
+    expect((await service.rpc("tv_login_claim", { p_poll_hash: hash })).data.status).toBe("expired");
+  });
+
+  it("won't let a gym TV, an outsider or a member without a signed waiver approve", async () => {
+    const { code } = await start(pollHash());
+    expect((await screen.db.rpc("approve_tv_login", { p_code: code })).error?.code).toBe("42501");
+    expect((await stranger.db.rpc("approve_tv_login", { p_code: code })).error?.code).toBe("42501");
+    const outsider = await person("tvoutsider");
+    try {
+      for (const p of [unsigned, outsider]) {
+        const r = await p.db.rpc("approve_tv_login", { p_code: code });
+        expect(r.data.ok).toBe(false);
+      }
+    } finally {
+      await service.auth.admin.deleteUser(outsider.id);
+    }
+    expect((await viewer.db.rpc("approve_tv_login", { p_code: "WRONG123" })).data.ok).toBe(false);
+  });
+
+  it("refuses an expired code, and a member paused after approving", async () => {
+    const old = pollHash();
+    const { code } = await start(old);
+    await service.from("tv_logins").update({ expires_at: new Date(Date.now() - 1000).toISOString() }).eq("code", code);
+    expect((await viewer.db.rpc("approve_tv_login", { p_code: code })).data.ok).toBe(false);
+    expect((await service.rpc("tv_login_claim", { p_poll_hash: old })).data.status).toBe("expired");
+
+    const hash = pollHash();
+    const fresh = await start(hash);
+    expect((await viewer.db.rpc("approve_tv_login", { p_code: fresh.code })).data.ok).toBe(true);
+    await service.from("organization_members").update({ status: "paused" }).eq("organization_id", gymId).eq("user_id", viewer.id);
+    expect((await service.rpc("tv_login_claim", { p_poll_hash: hash })).data.status).toBe("expired");
+  });
+});

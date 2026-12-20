@@ -49,6 +49,20 @@ export default function LoginPage() {
     else setSent(true);
   };
 
+  const withProvider = async (provider: Provider) => {
+    setBusy(true);
+    setError(null);
+    const { error } = await supabase().auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: `${window.location.origin}${afterSignIn()}` },
+    });
+    // On success the browser is already leaving for Google or Apple.
+    if (error) {
+      setBusy(false);
+      setError(errorText(error));
+    }
+  };
+
   return (
     <main className="page narrow">
       <p className="brand">
@@ -80,11 +94,34 @@ export default function LoginPage() {
           <button className="btn" disabled={busy || !email.trim()}>
             {busy ? "Sending…" : "Email me a sign-in link"}
           </button>
+          {providers.length > 0 && (
+            <div className="oauth">
+              <p className="muted small or">or</p>
+              {providers.map((p) => (
+                <button key={p} type="button" className={`btn secondary wide oauth-${p}`} disabled={busy} onClick={() => void withProvider(p)}>
+                  Continue with {p === "google" ? "Google" : "Apple"}
+                </button>
+              ))}
+              {forMembers && (
+                <p className="muted small">
+                  Your Google or Apple email must be the one GymDesk has. With Apple, choose “Share My Email”.
+                </p>
+              )}
+            </div>
+          )}
         </form>
       )}
     </main>
   );
 }
+
+type Provider = "google" | "apple";
+
+/** Google and Apple buttons show only once they're set up in Supabase: NEXT_PUBLIC_AUTH_PROVIDERS=google,apple */
+const providers: Provider[] = (process.env.NEXT_PUBLIC_AUTH_PROVIDERS ?? "")
+  .split(",")
+  .map((p) => p.trim().toLowerCase())
+  .filter((p): p is Provider => p === "google" || p === "apple");
 
 /** Where the sign-in link leads: `?next=/remote` from the remote, else the coach page. */
 function afterSignIn(): string {

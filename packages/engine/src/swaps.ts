@@ -49,3 +49,24 @@ export function workoutEquipment(workout: Workout): string[] {
   }
   return [...set].sort((a, b) => Number(/kettle/i.test(b)) - Number(/kettle/i.test(a)) || a.localeCompare(b));
 }
+
+/** Focus tags coaches can put on a home workout; members filter by them. */
+export const FOCUS_OPTIONS = ["Cardio", "Strength", "Core", "Conditioning", "Mobility", "Full body", "Striking"] as const;
+
+/** A workout's focus tags, cleaned: known order first, duplicates and blanks removed. */
+export function workoutFocus(workout: Workout): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const f of workout.focus ?? []) {
+    const t = typeof f === "string" ? f.trim() : "";
+    if (t && !seen.has(t.toLowerCase())) {
+      seen.add(t.toLowerCase());
+      out.push(t);
+    }
+  }
+  const rank = (t: string) => {
+    const i = FOCUS_OPTIONS.findIndex((o) => o.toLowerCase() === t.toLowerCase());
+    return i < 0 ? FOCUS_OPTIONS.length : i;
+  };
+  return out.sort((a, b) => rank(a) - rank(b));
+}

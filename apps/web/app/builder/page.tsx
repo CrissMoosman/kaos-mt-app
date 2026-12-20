@@ -4,6 +4,8 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
+  FOCUS_OPTIONS,
+  workoutFocus,
   blockColor,
   blockDurationSec,
   blockFromPreset,
@@ -384,6 +386,36 @@ export default function BuilderPage() {
     />
   );
 
+  const focusPicker = audience === "home" && (
+    <div className="focus-picker">
+      <h3>Focus</h3>
+      <p className="muted small">Members filter home workouts by these.</p>
+      <div className="filter-row">
+        {FOCUS_OPTIONS.map((f) => {
+          const on = workoutFocus(workout).includes(f);
+          return (
+            <button
+              key={f}
+              type="button"
+              className={`chip${on ? " on" : ""}`}
+              aria-pressed={on}
+              onClick={() =>
+                edit((w) => {
+                  const now = workoutFocus(w).filter((x) => x !== f);
+                  const focus = on ? now : workoutFocus({ ...w, focus: [...now, f] });
+                  const { focus: _old, ...rest } = w;
+                  return focus.length ? { ...rest, focus } : rest;
+                })
+              }
+            >
+              {f}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
   const details = (
     <Details
       summary={summary}
@@ -465,6 +497,7 @@ export default function BuilderPage() {
         <button className="btn wide" onClick={() => setPanel("add")}>
           + Add block
         </button>
+        {focusPicker}
 
         <div className="save-bar">{saveButtons}</div>
 
@@ -524,7 +557,10 @@ export default function BuilderPage() {
           )}
         </section>
 
-        <aside className="col side-col">{details}</aside>
+        <aside className="col side-col">
+          {focusPicker}
+          {details}
+        </aside>
       </div>
     </main>
   );

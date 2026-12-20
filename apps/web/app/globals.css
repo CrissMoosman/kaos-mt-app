@@ -2023,3 +2023,83 @@ li.dragging .ex-row {
 .upload-label {
   cursor: pointer;
 }
+
+/* ---------- Member's own TV (/tv/home) ---------- */
+
+.home-tv {
+  cursor: default;
+}
+
+.home-tv-list {
+  width: 70vw;
+  max-height: 84vh;
+  overflow-y: auto;
+  text-align: left;
+}
+
+.home-tv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  width: 100%;
+  margin: 0 0 1.2vh;
+  padding: 2.2vh 2.5vw;
+  border: 0.4vh solid transparent;
+  border-radius: 1.6vh;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink);
+  font: inherit;
+  font-size: 4vh;
+  font-weight: 700;
+  text-align: left;
+}
+
+.home-tv-row.on {
+  border-color: var(--red);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.home-tv-meta {
+  margin-left: 2vw;
+  font-size: 3vh;
+  font-weight: 500;
+  color: var(--dim);
+}
+
+.home-tv-hint {
+  margin-top: 2vh;
+  font-size: 2.6vh;
+  color: var(--dim);
+  text-align: center;
+}
+
+.pair-code.long {
+  font-size: 16vh;
+  font-size: min(16vh, 10.5vw);
+  white-space: nowrap;
+}
+
+.ok-text {
+  color: #6fcf97;
+}
+
+.tv-code-card {
+  margin: 1.5rem 0;
+}
+
+.oauth .or {
+  margin: 1rem 0 0.5rem;
+  text-align: center;
+}
+
+.oauth .btn {
+  margin-bottom: 0.5rem;
+}
+
+.focus-picker {
+  margin: 1.25rem 0;
+}
+
+.focus-picker h3 {
+  margin: 0 0 0.25rem;
+}
