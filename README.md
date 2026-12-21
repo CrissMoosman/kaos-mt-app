@@ -15,7 +15,7 @@ Workout builder and gym TV timer for KAOSMT. Spec: "KAOSMT Workout System: Techn
   - `display_status`, `pair_display` and `revoke_display` handle TV pairing.
   - `server_now` gives every screen the same clock.
 - `apps/web`: the Next.js app.
-  - `/coach`: sign in by email link, publish workouts, pair TVs, put a workout on a room and run it
+  - `/coach`: sign in with email and password, publish workouts, pair TVs, put a workout on a room and run it
     (start, pause, skip, +30 s, end).
   - `/tv`: the gym TV. It shows a 6-digit pairing code, then the room's workout, following the coach's
     commands live. The LG remote works too: OK pause, ◀ ▶ skip, ▲ +30 s, ▼ restart block, M mute,
@@ -183,3 +183,17 @@ web browser on the same Wi-Fi. Pair it from the coach page. Check:
   page.
 - The countdown stays smooth, and the screen doesn't dim or sleep. Turn off the LG screen saver and auto
   power-off.
+
+## Signing in
+
+Everyone signs in with email and password at `/`, choosing Member or Coach / Admin.
+Email is sent only to confirm a new account and to reset a password, and both send a
+code to type in the app, not a link, so sign-in doesn't depend on redirect settings.
+
+- Templates: `supabase/templates/confirmation.html` and `recovery.html` (they show `{{ .Token }}`).
+  Locally they're set in `supabase/config.jsonc`. On the hosted project, paste them into
+  Authentication → Emails: "Confirm signup" and "Reset password".
+- Local mail goes to Mailpit at http://127.0.0.1:54324.
+- People who used to sign in by email link choose "Forgot password?" to set a password.
+- Supabase's built-in sender allows only a few emails an hour. Set up custom SMTP
+  (Resend, Postmark) before members start signing up.

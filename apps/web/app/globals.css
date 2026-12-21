@@ -2184,6 +2184,35 @@ li.dragging .ex-row {
   width: 100%;
 }
 
+.signin h2 {
+  margin: 0 0 14px;
+  font-size: 20px;
+}
+
+.field .field-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.signin .code-input {
+  font-size: 26px;
+  letter-spacing: 0.3em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.signin-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin: 4px 0 6px;
+}
+
+.signin-links .link-btn {
+  margin: 4px 0;
+}
+
 /* ---------- Signed-in layout: the menu drawer ---------- */
 
 .shell-main {

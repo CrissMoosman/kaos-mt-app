@@ -53,7 +53,6 @@ export function Landing() {
           <p className="muted">The database isn’t set up in this copy of the app yet.</p>
         ) : ready ? (
           <>
-            <h2>Sign in</h2>
             <SignInForm
               audience={audience}
               onAudience={(a) => {
