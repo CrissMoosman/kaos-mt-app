@@ -14,6 +14,7 @@ import {
 import { saveWorkout } from "@/lib/storage";
 import { hasSupabase, supabase } from "@/lib/supabase";
 import { GYM_ID, errorText, saveAndPublish, type WorkoutRow } from "@/lib/db";
+import { AppShell } from "@/components/nav/AppShell";
 
 type Mode = "text" | "json";
 
@@ -87,10 +88,7 @@ export default function PastePage() {
   };
 
   return (
-    <main className="page paste">
-      <p className="brand">
-        <Link href={canSave ? "/coach" : "/"}>KAOSMT</Link>
-      </p>
+    <AppShell active="/paste" className="page paste">
       <h1>{editing ? `Edit ${editing.name}` : "New workout"}</h1>
 
       <div className="tabs" role="tablist">
@@ -219,12 +217,12 @@ export default function PastePage() {
           </div>
           {!canSave && hasSupabase() && (
             <p className="muted small">
-              <Link href="/login">Sign in</Link> as a coach to save workouts for the gym TV.
+              <Link href="/login?next=/paste">Sign in</Link> as a coach to save workouts for the gym TV.
             </p>
           )}
         </section>
       </div>
-    </main>
+    </AppShell>
   );
 }
 

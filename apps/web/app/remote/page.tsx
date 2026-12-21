@@ -18,6 +18,8 @@ import { GYM_ID, errorText, type Role, type Room, type SessionRow } from "@/lib/
 import { summarizeTvs, useRoomDisplays, useRoomSession, useWakeLock, type Link as LinkState, type TvSummary } from "@/lib/live";
 import { PREP_SEC } from "@/components/tv/TvPlayer";
 import { phaseBackground } from "@/components/tv/views";
+import { MenuButton } from "@/components/nav/AppShell";
+import { Logo } from "@/components/brand/Logo";
 
 type Load = "loading" | "signed-out" | "no-access" | "ready";
 
@@ -304,8 +306,9 @@ function Today(props: {
   return (
     <main className="remote today">
       <header className="remote-head">
-        <Link className="brand" href="/coach">
-          KAOSMT
+        <MenuButton active="/remote" />
+        <Link className="brand head-brand" href="/coach">
+          <Logo size={28} />
         </Link>
         {props.rooms.length > 1 ? (
           <select aria-label="Room" value={props.roomId ?? ""} onChange={(e) => props.onRoom(e.target.value)}>
@@ -372,7 +375,8 @@ function LiveRemote(props: {
 
   const head = (
     <header className="remote-head">
-      <span className="brand">KAOSMT</span>
+      <MenuButton active="/remote" />
+      <Logo size={28} />
       <strong>{props.roomName}</strong>
     </header>
   );

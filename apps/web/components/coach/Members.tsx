@@ -47,7 +47,7 @@ export function Members(props: { db: SupabaseClient; role: Role }) {
   const recent = activity.filter((a) => Date.now() - Date.parse(a.finished_at) < 7 * 24 * 3600_000).slice(0, 30);
 
   return (
-    <section>
+    <section id="members">
       <div className="section-head">
         <h2>Members</h2>
       </div>

@@ -651,16 +651,7 @@ a.start-btn {
   font-size: 20px;
 }
 
-.coach-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  flex-wrap: wrap;
-}
 
-.coach-head > * {
-  margin-right: 16px;
-}
 
 .section-head {
   display: flex;
@@ -1611,12 +1602,6 @@ li.dragging .ex-row {
   padding: 20px 18px 96px;
 }
 
-.member-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-}
 
 .waiver-text {
   white-space: pre-wrap;
@@ -1787,16 +1772,7 @@ li.dragging .ex-row {
 
 /* ---------- Member app: tabs, history ---------- */
 
-.member-tabs .link-btn {
-  margin-left: 14px;
-  opacity: 0.7;
-}
 
-.member-tabs .link-btn.on {
-  opacity: 1;
-  color: var(--red);
-  text-decoration: none;
-}
 
 .stat-row {
   display: grid;
@@ -2102,4 +2078,350 @@ li.dragging .ex-row {
 
 .focus-picker h3 {
   margin: 0 0 0.25rem;
+}
+
+/* ---------- Logo, landing page ---------- */
+
+.logo {
+  display: block;
+  object-fit: contain;
+}
+
+.landing {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 20px 32px;
+  line-height: 1.5;
+  background: radial-gradient(ellipse at 50% 0%, rgba(229, 0, 0, 0.16), transparent 60%), #000;
+}
+
+.landing-hero {
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+.landing-logo {
+  /* The logo file has a black square behind the shield; let the glow show through. */
+  mix-blend-mode: lighten;
+  margin: 0 auto 8px;
+  width: min(168px, 40vw);
+  height: auto;
+}
+
+.landing-title {
+  font-size: 34px;
+  letter-spacing: 0.16em;
+  margin: 0 0 4px;
+  font-weight: 900;
+}
+
+.landing-title span {
+  color: var(--red);
+}
+
+.landing-card {
+  width: 100%;
+  max-width: 440px;
+  background: #0d0d0d;
+  border: 1px solid #222;
+  border-top: 3px solid var(--red);
+  border-radius: 14px;
+  padding: 22px 22px 14px;
+}
+
+.landing-card h2 {
+  margin: 0 0 14px;
+  font-size: 20px;
+}
+
+.landing-foot {
+  margin-top: 22px;
+  text-align: center;
+}
+
+.landing-foot a {
+  color: var(--ink);
+}
+
+.who {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.who-opt {
+  display: block;
+  text-align: left;
+  background: #161616;
+  color: var(--ink);
+  border: 1px solid #2a2a2a;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.who-opt strong,
+.who-opt span {
+  display: block;
+}
+
+.who-opt.on {
+  border-color: var(--red);
+  background: rgba(229, 56, 59, 0.12);
+  box-shadow: inset 0 0 0 1px var(--red);
+}
+
+.signin .field input {
+  width: 100%;
+}
+
+/* ---------- Signed-in layout: the menu drawer ---------- */
+
+.shell-main {
+  min-height: 100vh;
+}
+
+.drawer {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 264px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: #0a0a0a;
+  border-right: 1px solid #1f1f1f;
+  transform: translateX(-100%);
+  transition: transform 0.2s ease;
+  overflow-y: auto;
+}
+
+.drawer-open .drawer {
+  transform: none;
+}
+
+.scrim {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 55;
+  background: rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.drawer-open .scrim {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18px 16px 14px;
+  border-bottom: 1px solid #1f1f1f;
+}
+
+.drawer-brand {
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.drawer-brand .logo {
+  margin-right: 10px;
+}
+
+.drawer-brand .brand,
+.drawer-sub {
+  display: block;
+  line-height: 1.3;
+}
+
+.drawer-close {
+  background: none;
+  border: 0;
+  color: var(--dim);
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.drawer-nav {
+  flex: 1;
+  padding: 8px 10px;
+}
+
+.drawer-group-title {
+  margin: 14px 10px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+.drawer-link {
+  display: flex;
+  align-items: center;
+  padding: 9px 10px;
+  margin: 1px 0;
+  border-radius: 8px;
+  text-decoration: none;
+  color: rgba(255, 255, 255, 0.82);
+  font-weight: 500;
+  border-left: 3px solid transparent;
+}
+
+.drawer-link:hover {
+  background: #161616;
+  color: #fff;
+}
+
+.drawer-link.on {
+  background: rgba(229, 56, 59, 0.14);
+  border-left-color: var(--red);
+  color: #fff;
+}
+
+.drawer-icon {
+  margin-right: 12px;
+  flex: none;
+}
+
+.drawer-link.on .drawer-icon {
+  color: var(--red);
+}
+
+.drawer-foot {
+  padding: 14px 16px 18px;
+  border-top: 1px solid #1f1f1f;
+}
+
+.drawer-user {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.drawer-email {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 8px;
+}
+
+.drawer-foot .btn {
+  margin: 0;
+  text-align: center;
+}
+
+.role-badge {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #222;
+  color: var(--dim);
+}
+
+.role-badge.admin {
+  background: var(--red);
+  color: #fff;
+}
+
+.role-badge.coach {
+  background: #fff;
+  color: #000;
+}
+
+.shell-top {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  background: rgba(0, 0, 0, 0.92);
+  border-bottom: 1px solid #1a1a1a;
+}
+
+.shell-top-brand {
+  display: flex;
+  align-items: center;
+  text-decoration: none;
+  margin-left: 6px;
+}
+
+.shell-top-brand .logo {
+  margin-right: 8px;
+}
+
+.menu-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid #262626;
+  background: #111;
+  color: var(--ink);
+  cursor: pointer;
+  flex: none;
+}
+
+.dash-title {
+  margin-top: 0;
+}
+
+section[id] {
+  scroll-margin-top: 72px;
+}
+
+.head-brand {
+  display: flex;
+  align-items: center;
+}
+
+.remote-head .logo {
+  margin: 0 auto 0 10px;
+}
+
+/* Wide screens: the drawer stays open beside the page. */
+@media (min-width: 960px) {
+  .shell:not(.overlay-only) .drawer {
+    transform: none;
+    transition: none;
+  }
+
+  .shell:not(.overlay-only) .scrim,
+  .shell:not(.overlay-only) .shell-top,
+  .shell:not(.overlay-only) .drawer-close {
+    display: none;
+  }
+
+  .shell:not(.overlay-only) .shell-main {
+    margin-left: 264px;
+  }
+
+  .shell .page {
+    padding-top: 28px;
+  }
 }

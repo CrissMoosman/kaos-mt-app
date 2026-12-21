@@ -1,0 +1,70 @@
+import type { Role } from "./db";
+
+/** The menu drawer's links, by who is signed in. Kept free of React so it can be tested. */
+
+export type NavIcon =
+  | "dashboard"
+  | "workouts"
+  | "build"
+  | "paste"
+  | "remote"
+  | "tv"
+  | "members"
+  | "clips"
+  | "pair"
+  | "history"
+  | "profile"
+  | "home";
+
+export type NavItem = { href: string; label: string; icon: NavIcon };
+export type NavGroup = { title: string; items: NavItem[] };
+
+export type Audience = "member" | "staff";
+
+export function isStaff(role: Role | null | undefined): boolean {
+  return role === "admin" || role === "coach";
+}
+
+/** Where someone lands after signing in. */
+export function homeFor(role: Role | null | undefined): "/coach" | "/app" {
+  return isStaff(role) ? "/coach" : "/app";
+}
+
+export function roleLabel(role: Role | null | undefined): string {
+  return role === "admin" ? "Admin" : role === "coach" ? "Coach" : "Member";
+}
+
+export function navFor(role: Role | null | undefined): NavGroup[] {
+  const member: NavGroup = {
+    title: "Train",
+    items: [
+      { href: "/app", label: "Workouts", icon: "workouts" },
+      { href: "/app?view=history", label: "History", icon: "history" },
+      { href: "/app?view=profile", label: "Profile & TV", icon: "profile" },
+    ],
+  };
+  if (!isStaff(role)) return [member];
+
+  const gym: NavItem[] = [
+    { href: "/coach#rooms", label: "Rooms & TVs", icon: "tv" },
+    { href: "/coach#members", label: "Members", icon: "members" },
+    { href: "/coach#clips", label: "Exercise clips", icon: "clips" },
+  ];
+  if (role === "admin") gym.splice(1, 0, { href: "/coach#pair-tv", label: "Pair a TV", icon: "pair" });
+
+  return [
+    {
+      title: "Coach",
+      items: [
+        { href: "/coach", label: "Dashboard", icon: "dashboard" },
+        { href: "/coach#workouts", label: "Workouts", icon: "workouts" },
+        { href: "/builder", label: "Build a workout", icon: "build" },
+        { href: "/paste", label: "Paste a workout", icon: "paste" },
+        { href: "/remote", label: "Phone remote", icon: "remote" },
+      ],
+    },
+    { title: role === "admin" ? "Gym admin" : "Gym", items: gym },
+    // Staff can use the member app too: see what members see, and put it on a TV at home.
+    { title: "Member view", items: [{ href: "/app", label: "Home library", icon: "home" }, ...member.items.slice(1)] },
+  ];
+}

@@ -20,6 +20,8 @@ import { prepareClips } from "@/lib/clips";
 import { flushOutbox, readOutbox, summarizeHistory, type CompletionRow } from "@/lib/history";
 import { clearPlay, readPlay, savePlay, type SoloPlay } from "@/lib/solo";
 import { newSession } from "@kaos/engine";
+import { AppShell } from "@/components/nav/AppShell";
+import { Logo } from "@/components/brand/Logo";
 
 /**
  * The member app: phone-first home training. GymDesk decides who gets in;
@@ -87,21 +89,30 @@ export default function MemberApp() {
     return () => window.removeEventListener("online", send);
   }, [db, load]);
 
-  // Back button: workout → library.
+  // The view is in the address (/app?view=history), so the menu, reloads and
+  // the back button all agree. Back from a workout returns to the library.
   useEffect(() => {
-    const onPop = () => setView({ kind: "library" });
+    setView(viewFromUrl());
+    const onPop = () => setView(viewFromUrl());
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   const go = (v: View) => {
     if (v.kind === "workout") window.history.pushState(null, "", window.location.pathname);
+    else window.history.replaceState(null, "", navHref(v));
     setView(v);
     window.scrollTo(0, 0);
+  };
+  const onNavigate = (href: string) => {
+    const m = /^\/app(?:\?view=(history|profile))?$/.exec(href);
+    if (!m) return false;
+    go({ kind: (m[1] as "history" | "profile" | undefined) ?? "library" });
+    return true;
   };
 
   const signOut = async () => {
     await db?.auth.signOut();
-    window.location.replace("/app");
+    window.location.replace("/");
   };
 
   if (load === "loading") return <main className="page member" />;
@@ -182,21 +193,7 @@ export default function MemberApp() {
   }
 
   return (
-    <main className="page member">
-      <header className="member-head">
-        <span className="brand">KAOSMT</span>
-        <nav className="member-tabs">
-          {(["library", "history", "profile"] as const).map((k) => (
-            <button
-              key={k}
-              className={`link-btn${view.kind === k || (k === "library" && view.kind === "workout") ? " on" : ""}`}
-              onClick={() => go({ kind: k })}
-            >
-              {{ library: "Workouts", history: "History", profile: "Profile" }[k]}
-            </button>
-          ))}
-        </nav>
-      </header>
+    <AppShell active={navHref(view)} onNavigate={onNavigate} className="page member">
       {error && <p className="error">{error}</p>}
       {view.kind === "profile" ? (
         <Profile db={db!} email={email} staff={status.access === "staff"} onSignOut={signOut} />
@@ -207,14 +204,23 @@ export default function MemberApp() {
       ) : (
         <Library library={library ?? []} staff={status.access === "staff"} onOpen={(id) => go({ kind: "workout", id })} />
       )}
-    </main>
+    </AppShell>
   );
+}
+
+function viewFromUrl(): View {
+  const v = new URLSearchParams(window.location.search).get("view");
+  return v === "history" || v === "profile" ? { kind: v } : { kind: "library" };
+}
+
+function navHref(v: View): string {
+  return v.kind === "history" || v.kind === "profile" ? `/app?view=${v.kind}` : "/app";
 }
 
 function Shell(props: { children: React.ReactNode }) {
   return (
     <main className="page narrow member">
-      <p className="brand">KAOSMT</p>
+      <Logo size={64} />
       {props.children}
     </main>
   );

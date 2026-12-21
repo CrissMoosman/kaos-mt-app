@@ -28,6 +28,7 @@ import { PREP_SEC } from "@/components/tv/TvPlayer";
 import { TV_SILENT_AFTER_MS } from "@/lib/live";
 import { Members } from "@/components/coach/Members";
 import { ExerciseClips } from "@/components/coach/ExerciseClips";
+import { AppShell } from "@/components/nav/AppShell";
 
 type Load = "loading" | "signed-out" | "no-access" | "ready";
 
@@ -106,6 +107,14 @@ export default function CoachPage() {
     })();
   }, [db, refresh]);
 
+  // Arriving from the menu on another page (/coach#members): the sections
+  // only exist once the data is in, so jump to it then.
+  useEffect(() => {
+    if (load !== "ready" || !window.location.hash) return;
+    const t = window.setTimeout(() => document.getElementById(window.location.hash.slice(1))?.scrollIntoView(), 250);
+    return () => window.clearTimeout(t);
+  }, [load]);
+
   // Follow every room's session live, and tick the countdowns.
   useEffect(() => {
     if (!db || load !== "ready") return;
@@ -157,7 +166,7 @@ export default function CoachPage() {
         <p className="brand">KAOSMT</p>
         <h1>Coach</h1>
         <p>
-          <Link className="btn" href="/login">
+          <Link className="btn" href="/login?as=coach">
             Sign in
           </Link>
         </p>
@@ -189,7 +198,14 @@ export default function CoachPage() {
             </button>
           </>
         ) : (
-          <p>Your account isn’t a coach account yet. Ask a KAOSMT admin to add you.</p>
+          <>
+            <p>Your account isn’t a coach account yet. Ask a KAOS admin to add you.</p>
+            <p>
+              <Link className="btn secondary" href="/app">
+                Go to the member app
+              </Link>
+            </p>
+          </>
         )}
         {error && <p className="error">{error}</p>}
         <SignOut />
@@ -209,20 +225,12 @@ export default function CoachPage() {
   };
 
   return (
-    <main className="page coach">
-      <header className="coach-head">
-        <p className="brand">
-          <Link href="/">KAOSMT</Link>
-        </p>
-        <span className="muted">
-          {user?.email} · {role}
-        </span>
-        <SignOut />
-      </header>
+    <AppShell active="/coach" className="page coach">
+      <h1 className="dash-title">Dashboard</h1>
 
       {error && <p className="error">{error}</p>}
 
-      <section>
+      <section id="rooms">
         <h2>Rooms</h2>
         {rooms.map((room) => {
           const s = sessions[room.id];
@@ -326,7 +334,7 @@ export default function CoachPage() {
 
       {role === "admin" && <PairTv rooms={rooms} onPaired={refresh} />}
 
-      <section>
+      <section id="workouts">
         <div className="section-head">
           <h2>Workouts</h2>
           <span>
@@ -402,7 +410,7 @@ export default function CoachPage() {
 
       {db && role && <Members db={db} role={role} />}
       {db && <ExerciseClips db={db} />}
-    </main>
+    </AppShell>
   );
 }
 
@@ -484,7 +492,7 @@ function PairTv(props: { rooms: Room[]; onPaired: () => Promise<void> }) {
   };
 
   return (
-    <section>
+    <section id="pair-tv">
       <h2>Pair a TV</h2>
       <p className="muted">
         Open <code>/tv</code> in the TV’s web browser. It shows a 6-digit code; type it here.
@@ -550,7 +558,7 @@ function SignOut() {
       className="link-btn"
       onClick={async () => {
         await supabase().auth.signOut();
-        window.location.href = "/login";
+        window.location.href = "/";
       }}
     >
       Sign out

@@ -130,7 +130,7 @@ export function ExerciseClips(props: { db: SupabaseClient }) {
   };
 
   return (
-    <section>
+    <section id="clips">
       <div className="section-head">
         <h2>Exercise clips</h2>
       </div>

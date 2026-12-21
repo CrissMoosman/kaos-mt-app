@@ -40,6 +40,8 @@ import { BlockEditor } from "@/components/builder/BlockEditor";
 import { AddBlock, type TemplateRow } from "@/components/builder/AddBlock";
 import { DragHandle, SortableList } from "@/components/builder/Sortable";
 import { Sheet, useIsPhone } from "@/components/builder/Sheet";
+import { MenuButton } from "@/components/nav/AppShell";
+import { Logo } from "@/components/brand/Logo";
 
 type Load = "loading" | "signed-out" | "ready";
 type Msg = { ok: boolean; text: string } | null;
@@ -304,7 +306,7 @@ export default function BuilderPage() {
         <p className="brand">KAOSMT</p>
         <h1>Workout builder</h1>
         <p>
-          <Link className="btn" href="/login">
+          <Link className="btn" href="/login?next=/builder">
             Sign in as a coach
           </Link>
         </p>
@@ -474,8 +476,9 @@ export default function BuilderPage() {
     return (
       <main className="builder phone">
         <header className="builder-head">
-          <Link className="brand" href="/coach">
-            KAOSMT
+          <MenuButton active="/builder" />
+          <Link className="brand head-brand" href="/coach">
+            <Logo size={28} />
           </Link>
           {headerControls}
         </header>
@@ -524,8 +527,9 @@ export default function BuilderPage() {
   return (
     <main className="builder">
       <header className="builder-head">
-        <Link className="brand" href="/coach">
-          KAOSMT
+        <MenuButton active="/builder" />
+        <Link className="brand head-brand" href="/coach">
+          <Logo size={28} />
         </Link>
         {headerControls}
         <span className="head-actions">{saveButtons}</span>
