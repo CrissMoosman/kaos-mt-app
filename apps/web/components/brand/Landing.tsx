@@ -44,7 +44,7 @@ export function Landing() {
         <h1 className="landing-title">
           KAOS <span>Training</span>
         </h1>
-        <p className="muted">Class timers on the gym TV, and workouts to train at home.</p>
+        <p className="muted">KaosMT dynamic remote workout application, choose from workouts in the library or sign up for custom programming</p>
       </div>
 
       <div className="landing-card">

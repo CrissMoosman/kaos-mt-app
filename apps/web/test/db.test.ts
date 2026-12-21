@@ -94,6 +94,26 @@ describe("gym setup", () => {
     expect((await coach.db.rpc("claim_first_admin", { p_org: gymId })).data).toBe(false);
   });
 
+  it("only lets the gym's named admin email set it up", async () => {
+    const g = await service
+      .from("organizations")
+      .insert({ name: `Locked gym ${run}`, slug: `locked-${run}`, settings: { allow_bootstrap: true, admin_email: ` Member-${run}@Example.test ` } })
+      .select("id")
+      .single();
+    if (g.error) throw g.error;
+    try {
+      const listed = async (db: SupabaseClient) => ((await db.rpc("bootstrap_gyms")).data ?? []).some((x: { id: string }) => x.id === g.data.id);
+      expect(await listed(coach.db)).toBe(false);
+      expect((await coach.db.rpc("claim_first_admin", { p_org: g.data.id })).data).toBe(false);
+      // Case and spaces don't matter.
+      expect(await listed(member.db)).toBe(true);
+      expect((await member.db.rpc("claim_first_admin", { p_org: g.data.id })).data).toBe(true);
+      expect(await listed(member.db)).toBe(false);
+    } finally {
+      await service.from("organizations").delete().eq("id", g.data.id);
+    }
+  });
+
   it("doesn't let a TV claim admin", async () => {
     const { error } = await stranger.db.rpc("claim_first_admin", { p_org: gymId });
     expect(error?.message).toMatch(/Sign in with email/);

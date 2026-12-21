@@ -2111,6 +2111,11 @@ li.dragging .ex-row {
   height: auto;
 }
 
+.landing-hero p {
+  max-width: 460px;
+  margin: 0 auto;
+}
+
 .landing-title {
   font-size: 34px;
   letter-spacing: 0.16em;
@@ -2126,8 +2131,7 @@ li.dragging .ex-row {
   width: 100%;
   max-width: 440px;
   background: #0d0d0d;
-  border: 1px solid #222;
-  border-top: 3px solid var(--red);
+  border: 2px solid var(--red);
   border-radius: 14px;
   padding: 22px 22px 14px;
 }
