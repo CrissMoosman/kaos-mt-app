@@ -283,8 +283,8 @@
       //   "sender_name": "Admin"
       // },
 
-      // Sign-up and password reset send a code to type in the app, not a link.
-      // The hosted project needs the same two templates (Authentication → Emails).
+      // Sign-up and password reset send a code to type in the app, and a link.
+      // The app also works with Supabase's standard link-only emails, as on the hosted project.
       "template": {
         "confirmation": {
           "subject": "Your KAOS Training code",

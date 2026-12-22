@@ -187,11 +187,12 @@ web browser on the same Wi-Fi. Pair it from the coach page. Check:
 ## Signing in
 
 Everyone signs in with email and password at `/`, choosing Member or Coach / Admin.
-Email is sent only to confirm a new account and to reset a password, and both send a
-code to type in the app, not a link, so sign-in doesn't depend on redirect settings.
+Email is sent only to confirm a new account and to reset a password. Supabase's standard
+emails work as they are: their link comes back to `/login`, which finishes the job. Our own
+templates also show a code to type in the app; using them live is optional.
 
 - Templates: `supabase/templates/confirmation.html` and `recovery.html` (they show `{{ .Token }}`).
-  Locally they're set in `supabase/config.jsonc`. On the hosted project, paste them into
+  Locally they're set in `supabase/config.jsonc`. To use them on the hosted project (this may need custom SMTP first), paste them into
   Authentication → Emails: "Confirm signup" and "Reset password".
 - Local mail goes to Mailpit at http://127.0.0.1:54324.
 - People who used to sign in by email link choose "Forgot password?" to set a password.

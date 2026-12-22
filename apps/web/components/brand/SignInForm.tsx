@@ -9,9 +9,11 @@ import { loadViewer } from "@/lib/viewer";
 /**
  * Email and password sign-in, with a switch for who is signing in.
  *
- * Email is only sent to confirm a new account and to reset a password, and
- * both send a short code to type here, not a link. So signing in doesn't use
- * up the email allowance, and nothing depends on where a link would lead.
+ * Email is only sent to confirm a new account and to reset a password, so
+ * signing in doesn't use up the email allowance. Those emails work two ways:
+ * Supabase's standard ones hold a link (it comes back to the landing page,
+ * which finishes the job), and our own templates also show a code to type
+ * here. Changing the templates can need custom SMTP, so both must work.
  *
  * The switch only decides the wording and where to go next; what someone can
  * do comes from their role in the database.
@@ -22,19 +24,28 @@ type Step =
   | { kind: "sign-up" }
   | { kind: "confirm"; email: string; password: string } // code from the "confirm your account" email
   | { kind: "forgot" }
-  | { kind: "reset"; email: string }; // code from the "reset password" email
+  | { kind: "reset"; email: string } // code from the "reset password" email
+  | { kind: "new-password" }; // back from the link in that email, already signed in
 
 const MIN_PASSWORD = 8;
 
-export function SignInForm(props: { audience: Audience; onAudience: (a: Audience) => void; next?: string }) {
+export function SignInForm(props: {
+  audience: Audience;
+  onAudience: (a: Audience) => void;
+  next?: string;
+  /** They came back from a password-reset link: ask for the new password. */
+  recovering?: boolean;
+  /** Something to say up front, such as an expired link. */
+  initialError?: string;
+}) {
   const { audience } = props;
-  const [step, setStep] = useState<Step>({ kind: "sign-in" });
+  const [step, setStep] = useState<Step>({ kind: props.recovering ? "new-password" : "sign-in" });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(props.initialError ?? null);
   const [note, setNote] = useState<string | null>(null);
   const [mailbox, setMailbox] = useState<string | null>(null);
 
@@ -74,6 +85,8 @@ export function SignInForm(props: { audience: Audience; onAudience: (a: Audience
 
   const db = () => supabase();
   const cleanEmail = email.trim().toLowerCase();
+  /** Where an emailed link comes back to: this page, which then sends them on. */
+  const linkBack = () => `${window.location.origin}/login?next=${encodeURIComponent(props.next ?? (audience === "staff" ? "/coach" : "/app"))}`;
 
   const signIn = (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,10 +94,10 @@ export function SignInForm(props: { audience: Audience; onAudience: (a: Audience
       const { error } = await db().auth.signInWithPassword({ email: cleanEmail, password });
       if (error?.code === "email_not_confirmed") {
         // They signed up but never typed the code. Send a fresh one.
-        const r = await db().auth.resend({ type: "signup", email: cleanEmail });
+        const r = await db().auth.resend({ type: "signup", email: cleanEmail, options: { emailRedirectTo: linkBack() } });
         setStep({ kind: "confirm", email: cleanEmail, password });
         if (r.error) throw r.error;
-        setNote("This account isn’t confirmed yet. We’ve emailed you a new code.");
+        setNote("This account isn’t confirmed yet. We’ve sent you a new email.");
         return;
       }
       if (error?.code === "invalid_credentials") {
@@ -99,7 +112,7 @@ export function SignInForm(props: { audience: Audience; onAudience: (a: Audience
     e.preventDefault();
     void run(async () => {
       if (password.length < MIN_PASSWORD) throw new Error(`Use at least ${MIN_PASSWORD} characters for your password.`);
-      const { data, error } = await db().auth.signUp({ email: cleanEmail, password });
+      const { data, error } = await db().auth.signUp({ email: cleanEmail, password, options: { emailRedirectTo: linkBack() } });
       if (error && error.code !== "user_already_exists") throw error;
       if (data.session) return done(); // email confirmation is off
       // An address that already has an account: an error, or (to hide who has an
@@ -126,7 +139,7 @@ export function SignInForm(props: { audience: Audience; onAudience: (a: Audience
   const sendReset = (e: React.FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      const { error } = await db().auth.resetPasswordForEmail(cleanEmail);
+      const { error } = await db().auth.resetPasswordForEmail(cleanEmail, { redirectTo: linkBack() });
       if (error) throw error;
       setStep({ kind: "reset", email: cleanEmail });
     });
@@ -145,11 +158,22 @@ export function SignInForm(props: { audience: Audience; onAudience: (a: Audience
     });
   };
 
+  const saveNewPassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    void run(async () => {
+      const { error } = await db().auth.updateUser({ password });
+      if (error) throw error;
+      await done();
+    });
+  };
+
   const resend = (type: "signup" | "recovery", to: string) =>
     void run(async () => {
-      const { error } = type === "signup" ? await db().auth.resend({ type, email: to }) : await db().auth.resetPasswordForEmail(to);
+      const { error } = type === "signup"
+          ? await db().auth.resend({ type, email: to, options: { emailRedirectTo: linkBack() } })
+          : await db().auth.resetPasswordForEmail(to, { redirectTo: linkBack() });
       if (error) throw error;
-      setNote("We sent a new code. Use the newest email.");
+      setNote("We sent a new email. Only the newest one works.");
     });
 
   const who = (
@@ -232,13 +256,29 @@ export function SignInForm(props: { audience: Audience; onAudience: (a: Audience
     </>
   );
 
+  if (step.kind === "new-password") {
+    return (
+      <form className="signin" onSubmit={saveNewPassword}>
+        <h2>Choose a new password</h2>
+        {passwordField("New password", true)}
+        {messages}
+        <button className="btn wide" disabled={busy || password.length < MIN_PASSWORD}>
+          {busy ? "Saving…" : "Save password and continue"}
+        </button>
+      </form>
+    );
+  }
+
   if (step.kind === "confirm" || step.kind === "reset") {
     const isReset = step.kind === "reset";
     return (
       <form className="signin" onSubmit={isReset ? reset : confirm}>
-        <h2>{isReset ? "Choose a new password" : "Confirm your email"}</h2>
+        <h2>Check your email</h2>
         <p className="muted small">
-          We emailed a code to <strong>{step.email}</strong>. It can take a minute to arrive; check spam too.
+          We emailed <strong>{step.email}</strong>. Open the link in it to {isReset ? "choose a new password" : "finish creating your account"}.
+          It can take a minute to arrive; check spam too.
+        </p>
+        <p className="muted small">If the email shows a code instead, type it here{isReset ? " with your new password" : ""}.
         </p>
         {codeField}
         {isReset && passwordField("New password", true)}
@@ -248,7 +288,7 @@ export function SignInForm(props: { audience: Audience; onAudience: (a: Audience
         </button>
         <p className="signin-links small">
           <button type="button" className="link-btn" disabled={busy} onClick={() => resend(isReset ? "recovery" : "signup", step.email)}>
-            Send a new code
+            Send a new email
           </button>
           <button type="button" className="link-btn" onClick={() => go({ kind: "sign-in" })}>
             Back to sign in
@@ -262,11 +302,11 @@ export function SignInForm(props: { audience: Audience; onAudience: (a: Audience
     return (
       <form className="signin" onSubmit={sendReset}>
         <h2>Reset your password</h2>
-        <p className="muted small">We’ll email you a code to set a new password. This also works if you’ve never set one.</p>
+        <p className="muted small">We’ll email you a way to set a new password. This also works if you’ve never set one.</p>
         {emailField}
         {messages}
         <button className="btn wide" disabled={busy || !cleanEmail}>
-          {busy ? "Sending…" : "Email me a code"}
+          {busy ? "Sending…" : "Email me"}
         </button>
         <p className="signin-links small">
           <button type="button" className="link-btn" onClick={() => go({ kind: "sign-in" })}>
@@ -341,7 +381,7 @@ export function SignInForm(props: { audience: Audience; onAudience: (a: Audience
 /** Supabase says "Token has expired or is invalid" for both a wrong and an old code. */
 function codeError(e: { code?: string; message: string }): Error {
   if (e.code === "otp_expired" || /expired|invalid/i.test(e.message)) {
-    return new Error("That code didn’t work. Check it against the newest email, or send a new code.");
+    return new Error("That code didn’t work. Check it against the newest email, or send a new email.");
   }
   return new Error(errorText(e));
 }
