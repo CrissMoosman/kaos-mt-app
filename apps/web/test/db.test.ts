@@ -1031,3 +1031,119 @@ describe("members' own TVs: sign in with a code", () => {
     expect((await service.rpc("tv_login_claim", { p_poll_hash: hash })).data.status).toBe("expired");
   });
 });
+
+describe("home library: categories and featured workouts", () => {
+  let homeId = "";
+  let draftId = "";
+  let otherGym = "";
+  let kettlebell = "";
+  const extras = (db: SupabaseClient) => db.rpc("library_extras", { p_org: gymId });
+  const today = async () => (await coach.db.rpc("gym_today", { p_org: gymId })).data as string;
+  const monday = (day: string) => {
+    const d = new Date(`${day}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+    return d.toISOString().slice(0, 10);
+  };
+
+  beforeAll(async () => {
+    const withAlternatives = {
+      ...workout,
+      blocks: workout.blocks.map((b) => ({ ...b, exercises: b.exercises.map((e) => ({ ...e, bodyweightAlternative: "Squat Jumps" })) })),
+    };
+    const make = async (name: string) =>
+      (await coach.db.from("workouts").insert({ organization_id: gymId, name, audience: "home", draft: withAlternatives, created_by: coach.id }).select("id").single()).data!.id as string;
+    homeId = await make("Library home");
+    draftId = await make("Library draft");
+    const s = summarize(withAlternatives);
+    const totals = { totalMs: s.totalMs, workMs: s.workMs, restMs: s.restMs, workIntervals: s.workIntervals, equipment: s.equipment };
+    const p = await coach.db.rpc("publish_workout", { p_workout_id: homeId, p_data: withAlternatives, p_totals: totals });
+    if (p.error) throw p.error;
+
+    // The member signs whichever waiver is current, so the library is open to them.
+    await service.from("organization_members").update({ status: "active" }).eq("organization_id", gymId).eq("user_id", member.id);
+    const w = await service.from("waivers").select("id").eq("organization_id", gymId).order("version", { ascending: false }).limit(1).single();
+    if (w.data) await member.db.rpc("accept_waiver", { p_waiver_id: w.data.id, p_typed_name: "Mem Ber", p_device: "test" });
+
+    const g = await service.from("organizations").insert({ name: `Other gym ${run}`, slug: `other-${run}` }).select("id").single();
+    otherGym = g.data!.id;
+  });
+  afterAll(async () => {
+    if (otherGym) await service.from("organizations").delete().eq("id", otherGym);
+  });
+
+  it("lets staff make categories, unique regardless of case, and keeps them from members", async () => {
+    const c = await coach.db.from("workout_categories").insert({ organization_id: gymId, name: "Kettlebell" }).select("id").single();
+    expect(c.error).toBeNull();
+    kettlebell = c.data!.id;
+    expect((await admin.db.from("workout_categories").insert({ organization_id: gymId, name: " kettlebell " })).error?.code).toBe("23505");
+    expect((await member.db.from("workout_categories").insert({ organization_id: gymId, name: "Mine" })).error).not.toBeNull();
+    expect((await member.db.from("workout_categories").select("id").eq("organization_id", gymId)).data).toEqual([]);
+    expect((await coach.db.from("workout_categories").delete().eq("id", kettlebell)).count ?? 0).toBe(0);
+  });
+
+  it("only puts a workout in a category from its own gym", async () => {
+    const theirs = await service.from("workout_categories").insert({ organization_id: otherGym, name: "Theirs" }).select("id").single();
+    expect((await coach.db.from("workouts").update({ category_id: theirs.data!.id }).eq("id", homeId)).error).not.toBeNull();
+    expect((await coach.db.from("workouts").update({ category_id: kettlebell }).eq("id", homeId)).error).toBeNull();
+  });
+
+  it("features only published home workouts, with weeks starting on Monday", async () => {
+    const day = await today();
+    const feature = (db: SupabaseClient, kind: string, starts_on: string, workout_id: string) =>
+      db.from("featured_workouts").insert({ organization_id: gymId, kind, starts_on, workout_id });
+
+    expect((await feature(coach.db, "day", day, workoutId)).error?.message).toMatch(/published home workout/); // a class
+    expect((await feature(coach.db, "day", day, draftId)).error?.message).toMatch(/published home workout/);
+    expect((await feature(member.db, "day", day, homeId)).error).not.toBeNull();
+    const notMonday = monday(day) === day ? new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10) : day;
+    expect((await feature(coach.db, "week", notMonday, homeId)).error).not.toBeNull();
+
+    expect((await feature(coach.db, "day", day, homeId)).error).toBeNull();
+    expect((await feature(coach.db, "week", monday(day), homeId)).error).toBeNull();
+    expect((await feature(admin.db, "day", day, homeId)).error?.code).toBe("23505"); // one pick per day
+  });
+
+  it("shows members today's picks and the categories once the waiver is signed", async () => {
+    const r = await extras(member.db);
+    expect(r.error).toBeNull();
+    expect(r.data).toMatchObject({
+      today: await today(),
+      categories: [{ id: kettlebell, name: "Kettlebell" }],
+      workoutCategory: { [homeId]: kettlebell },
+      day: homeId,
+      week: homeId,
+    });
+    expect((await extras(coach.db)).error).toBeNull();
+    expect((await extras(stranger.db)).error).not.toBeNull();
+    expect((await extras(screen.db)).error).not.toBeNull();
+    expect((await member.db.from("featured_workouts").select("id").eq("organization_id", gymId)).data).toEqual([]);
+  });
+
+  it("drops a removed category from its workouts, and an archived workout from the picks", async () => {
+    expect((await coach.db.from("workout_categories").update({ archived_at: new Date().toISOString() }).eq("id", kettlebell)).error).toBeNull();
+    expect((await service.from("workouts").select("category_id").eq("id", homeId).single()).data!.category_id).toBeNull();
+    expect((await coach.db.from("workouts").update({ category_id: kettlebell }).eq("id", homeId)).error?.message).toMatch(/removed/);
+    // The name is free again.
+    expect((await coach.db.from("workout_categories").insert({ organization_id: gymId, name: "Kettlebell" })).error).toBeNull();
+
+    expect((await admin.db.from("workouts").update({ archived_at: new Date().toISOString() }).eq("id", homeId)).error).toBeNull();
+    const r = await extras(member.db);
+    expect(r.data).toMatchObject({ day: null, week: null, workoutCategory: {} });
+    expect((await admin.db.from("workouts").update({ archived_at: null }).eq("id", homeId)).error).toBeNull();
+  });
+
+  it("counts 'today' in the gym's own time zone", async () => {
+    const before = (await service.from("organizations").select("settings").eq("id", gymId).single()).data!.settings;
+    const dateIn = (timeZone: string) => new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
+    try {
+      for (const tz of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+        await service.from("organizations").update({ settings: { ...before, timezone: tz } }).eq("id", gymId);
+        expect(await today()).toBe(dateIn(tz));
+      }
+      await service.from("organizations").update({ settings: { ...before, timezone: "Not/AZone" } }).eq("id", gymId);
+      expect(await today()).toBe(dateIn("America/Denver"));
+    } finally {
+      await service.from("organizations").update({ settings: before }).eq("id", gymId);
+    }
+  });
+});

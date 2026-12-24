@@ -17,6 +17,7 @@ import { hasSupabase, supabase } from "@/lib/supabase";
 import { GYM_ID, errorText, type VersionRow } from "@/lib/db";
 import { deviceLabel, homeLibrary, memberAppStatus, type MemberAppStatus, type WaiverRow } from "@/lib/members";
 import { prepareClips } from "@/lib/clips";
+import { groupByCategory, libraryExtras, type LibraryExtras } from "@/lib/library";
 import { flushOutbox, readOutbox, summarizeHistory, type CompletionRow } from "@/lib/history";
 import { clearPlay, readPlay, savePlay, type SoloPlay } from "@/lib/solo";
 import { newSession } from "@kaos/engine";
@@ -39,6 +40,7 @@ export default function MemberApp() {
   const [user, setUser] = useState<User | null>(null);
   const [status, setStatus] = useState<MemberAppStatus | null>(null);
   const [library, setLibrary] = useState<VersionRow[] | null>(null);
+  const [extras, setExtras] = useState<LibraryExtras | null>(null);
   const [view, setView] = useState<View>({ kind: "library" });
   const [error, setError] = useState<string | null>(null);
 
@@ -49,7 +51,15 @@ export default function MemberApp() {
       const s = await memberAppStatus(db, GYM_ID);
       setStatus(s);
       const open = s.access === "staff" || (s.access === "member" && s.waiverAccepted);
-      setLibrary(open ? await homeLibrary(db, GYM_ID) : null);
+      if (open) {
+        const [lib, ex] = await Promise.all([
+          homeLibrary(db, GYM_ID),
+          // Categories and picks are extras: the library still opens without them.
+          libraryExtras(db, GYM_ID).catch(() => null),
+        ]);
+        setLibrary(lib);
+        setExtras(ex);
+      } else setLibrary(null);
       setLoad("ready");
     } catch (e) {
       setError(errorText(e));
@@ -202,7 +212,12 @@ export default function MemberApp() {
       ) : view.kind === "workout" && library?.find((v) => v.id === view.id) ? (
         <WorkoutDetail db={db!} version={library.find((v) => v.id === view.id)!} onBack={() => window.history.back()} />
       ) : (
-        <Library library={library ?? []} staff={status.access === "staff"} onOpen={(id) => go({ kind: "workout", id })} />
+        <Library
+          library={library ?? []}
+          extras={extras}
+          staff={status.access === "staff"}
+          onOpen={(id) => go({ kind: "workout", id })}
+        />
       )}
     </AppShell>
   );
@@ -327,7 +342,23 @@ function equipmentWithoutKettlebell(w: Workout): string[] {
   return workoutEquipment(missingBodyweight(w).length ? w : withoutKettlebell(w));
 }
 
-function Library(props: { library: VersionRow[]; staff: boolean; onOpen: (id: string) => void }) {
+function WorkoutCard(props: { version: VersionRow; label?: string; onOpen: (id: string) => void }) {
+  const v = props.version;
+  const kb = usesKettlebell(v.data);
+  return (
+    <button className={`member-card${props.label ? " featured" : ""}`} onClick={() => props.onOpen(v.id)}>
+      {props.label && <span className="featured-label">{props.label}</span>}
+      <span className="member-card-name">{v.data.name}</span>
+      <span className="muted small">
+        {Math.round(v.total_ms / 60000)} min · {v.data.blocks.filter((b) => b.type !== "rest").length} blocks
+        {kb ? " · kettlebell or bodyweight" : v.equipment.length ? ` · ${v.equipment.join(", ")}` : " · no equipment"}
+        {workoutFocus(v.data).length > 0 && ` · ${workoutFocus(v.data).join(", ")}`}
+      </span>
+    </button>
+  );
+}
+
+function Library(props: { library: VersionRow[]; extras: LibraryExtras | null; staff: boolean; onOpen: (id: string) => void }) {
   const [length, setLength] = useState<LengthFilter>("any");
   const [noEquipment, setNoEquipment] = useState(false);
   const test = LENGTHS.find((l) => l.id === length)!.test;
@@ -342,12 +373,27 @@ function Library(props: { library: VersionRow[]; staff: boolean; onOpen: (id: st
     for (const v of props.library) for (const f of workoutFocus(v.data)) all.add(f);
     return [...all];
   }, [props.library]);
+  const ex = props.extras;
+  const [category, setCategory] = useState<string | null>(null);
+  const sections = useMemo(
+    () => groupByCategory(props.library, ex?.categories ?? [], ex?.workoutCategory ?? {}),
+    [props.library, ex],
+  );
   const shown = props.library.filter(
     (v) =>
       test(v.total_ms / 60000) &&
       (!noEquipment || equipmentWithoutKettlebell(v.data).length === 0) &&
       (!focus || workoutFocus(v.data).includes(focus)),
   );
+  const shownIds = new Set(shown.map((v) => v.id));
+  const shownSections = sections
+    .filter((s) => category === null || s.id === category)
+    .map((s) => ({ ...s, items: s.items.filter((v) => shownIds.has(v.id)) }))
+    .filter((s) => s.items.length > 0);
+  const named = sections.filter((s) => s.id !== null);
+  const pick = (workoutId: string | null | undefined) => (workoutId ? props.library.find((v) => v.workout_id === workoutId) : undefined);
+  const day = pick(ex?.day);
+  const week = pick(ex?.week);
 
   return (
     <>
@@ -373,6 +419,24 @@ function Library(props: { library: VersionRow[]; staff: boolean; onOpen: (id: st
       )}
       <h1>Workouts</h1>
       {props.staff && <p className="muted small">You’re signed in as staff: this is what members see.</p>}
+      {(day || week) && (
+        <div className="featured-row">
+          {day && <WorkoutCard version={day} label="Workout of the day" onOpen={props.onOpen} />}
+          {week && <WorkoutCard version={week} label="Workout of the week" onOpen={props.onOpen} />}
+        </div>
+      )}
+      {named.length > 0 && (
+        <div className="filter-row" aria-label="Category">
+          <button className={`chip${category === null ? " on" : ""}`} onClick={() => setCategory(null)}>
+            All
+          </button>
+          {named.map((s) => (
+            <button key={s.id} className={`chip${category === s.id ? " on" : ""}`} onClick={() => setCategory(category === s.id ? null : s.id)}>
+              {s.name}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="filter-row">
         {LENGTHS.map((l) => (
           <button key={l.id} className={`chip${length === l.id ? " on" : ""}`} onClick={() => setLength(l.id)}>
@@ -396,24 +460,19 @@ function Library(props: { library: VersionRow[]; staff: boolean; onOpen: (id: st
         </div>
       )}
       {props.library.length === 0 && <p className="muted">No home workouts yet. Your coaches are on it.</p>}
-      {props.library.length > 0 && shown.length === 0 && <p className="muted">Nothing matches. Try another filter.</p>}
-      <ul className="member-list">
-        {shown.map((v) => {
-          const kb = usesKettlebell(v.data);
-          return (
-            <li key={v.id}>
-              <button className="member-card" onClick={() => props.onOpen(v.id)}>
-                <span className="member-card-name">{v.data.name}</span>
-                <span className="muted small">
-                  {Math.round(v.total_ms / 60000)} min · {v.data.blocks.filter((b) => b.type !== "rest").length} blocks
-                  {kb ? " · kettlebell or bodyweight" : v.equipment.length ? ` · ${v.equipment.join(", ")}` : " · no equipment"}
-                  {workoutFocus(v.data).length > 0 && ` · ${workoutFocus(v.data).join(", ")}`}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      {props.library.length > 0 && shownSections.length === 0 && <p className="muted">Nothing matches. Try another filter.</p>}
+      {shownSections.map((s) => (
+        <section key={s.id ?? "other"} className="library-section">
+          {(named.length > 0 || shownSections.length > 1) && <h2>{s.name}</h2>}
+          <ul className="member-list">
+            {s.items.map((v) => (
+              <li key={v.id}>
+                <WorkoutCard version={v} onOpen={props.onOpen} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </>
   );
 }

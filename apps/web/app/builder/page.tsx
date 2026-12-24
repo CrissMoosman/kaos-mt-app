@@ -35,6 +35,7 @@ import {
   type ExerciseRow,
   type WorkoutRow,
 } from "@/lib/db";
+import { loadCategories, type Category } from "@/lib/library";
 import { formatDuration } from "@/lib/duration";
 import { BlockEditor } from "@/components/builder/BlockEditor";
 import { AddBlock, type TemplateRow } from "@/components/builder/AddBlock";
@@ -65,6 +66,8 @@ export default function BuilderPage() {
   const [version, setVersion] = useState<number | null>(null);
   const [workout, setWorkout] = useState<Workout>(EMPTY);
   const [audience, setAudience] = useState<Audience>("class");
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [categoryId, setCategoryId] = useState<string | null>(null);
   const [selected, setSelected] = useState(0);
   const [panel, setPanel] = useState<Panel>("block");
   const [library, setLibrary] = useState<ExerciseRow[]>([]);
@@ -99,11 +102,13 @@ export default function BuilderPage() {
         return;
       }
       try {
-        const [lib, tpl] = await Promise.all([
+        const [lib, tpl, cats] = await Promise.all([
           loadLibrary(db),
           db.from("block_templates").select("id, name, block").eq("organization_id", GYM_ID).is("archived_at", null).order("name"),
+          loadCategories(db),
         ]);
         setLibrary(lib);
+        setCategories(cats);
         setTemplates((tpl.data ?? []) as TemplateRow[]);
 
         const params = new URLSearchParams(window.location.search);
@@ -113,6 +118,7 @@ export default function BuilderPage() {
           if (error) throw error;
           const w = row as WorkoutRow;
           setAudience(w.audience);
+          setCategoryId(w.category_id);
           if (params.get("duplicate")) {
             setWorkout(withFreshIds({ ...w.draft, name: `Copy of ${w.name}` }));
             setDirty(true);
@@ -277,13 +283,13 @@ export default function BuilderPage() {
     const w = { ...workout, name: workout.name.trim() };
     try {
       if (publish) {
-        const r = await saveAndPublish(supabase(), w, workoutId, audience);
+        const r = await saveAndPublish(supabase(), w, workoutId, audience, categoryId);
         setWorkoutId(r.workoutId);
         setVersion(r.version.version);
         void loadHistory(r.workoutId);
         setMsg({ ok: true, text: `Published version ${r.version.version}. It’s ready to show on a TV from the coach page.` });
       } else {
-        const id = await saveDraft(supabase(), w, audience, workoutId);
+        const id = await saveDraft(supabase(), w, audience, workoutId, categoryId);
         setWorkoutId(id);
         setMsg({ ok: true, text: "Draft saved." });
       }
@@ -451,6 +457,23 @@ export default function BuilderPage() {
         <option value="class">Gym class</option>
         <option value="home">Home workout</option>
       </select>
+      {audience === "home" && (
+        <select
+          aria-label="Library category"
+          value={categoryId ?? ""}
+          onChange={(e) => {
+            setCategoryId(e.target.value || null);
+            setDirty(true);
+          }}
+        >
+          <option value="">{categories.length ? "No category" : "No categories yet"}</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      )}
       <span className="muted small">
         {version ? `Version ${version}` : "Not published"}
         {dirty ? " · unsaved" : ""}

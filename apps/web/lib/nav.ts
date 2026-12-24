@@ -14,7 +14,8 @@ export type NavIcon =
   | "pair"
   | "history"
   | "profile"
-  | "home";
+  | "home"
+  | "star";
 
 export type NavItem = { href: string; label: string; icon: NavIcon };
 export type NavGroup = { title: string; items: NavItem[] };
@@ -58,6 +59,7 @@ export function navFor(role: Role | null | undefined): NavGroup[] {
       items: [
         { href: "/coach", label: "Dashboard", icon: "dashboard" },
         { href: "/coach#workouts", label: "Workouts", icon: "workouts" },
+        { href: "/coach#library", label: "Library & featured", icon: "star" },
         { href: "/builder", label: "Build a workout", icon: "build" },
         { href: "/paste", label: "Paste a workout", icon: "paste" },
         { href: "/remote", label: "Phone remote", icon: "remote" },

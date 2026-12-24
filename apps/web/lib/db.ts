@@ -21,6 +21,8 @@ export type WorkoutRow = {
   current_version: number | null;
   updated_at: string;
   pinned: boolean;
+  /** Home library category; see lib/library.ts. */
+  category_id: string | null;
 };
 
 export type VersionRow = {
@@ -151,17 +153,22 @@ export async function saveBodyweight(db: SupabaseClient, exerciseId: string, nam
   if (error) throw error;
 }
 
-/** Saves the draft, creating the workout on first save. Returns its id. */
+/**
+ * Saves the draft, creating the workout on first save. Returns its id.
+ * categoryId: the home library category; undefined leaves it as it is.
+ */
 export async function saveDraft(
   db: SupabaseClient,
   workout: Workout,
   audience: Audience,
   existingId?: string | null,
+  categoryId?: string | null,
 ): Promise<string> {
+  const category = categoryId === undefined ? {} : { category_id: audience === "home" ? categoryId : null };
   if (existingId) {
     const { error } = await db
       .from("workouts")
-      .update({ name: workout.name, audience, draft: { ...workout, id: existingId } })
+      .update({ name: workout.name, audience, draft: { ...workout, id: existingId }, ...category })
       .eq("id", existingId);
     if (error) throw error;
     return existingId;
@@ -170,7 +177,7 @@ export async function saveDraft(
   if (!auth.user) throw new Error("Sign in to save workouts");
   const { data, error } = await db
     .from("workouts")
-    .insert({ organization_id: GYM_ID, name: workout.name, audience, draft: workout, created_by: auth.user.id })
+    .insert({ organization_id: GYM_ID, name: workout.name, audience, draft: workout, created_by: auth.user.id, ...category })
     .select("id")
     .single();
   if (error) throw error;
@@ -183,8 +190,9 @@ export async function saveAndPublish(
   workout: Workout,
   existingId?: string | null,
   audience: Audience = "class",
+  categoryId?: string | null,
 ): Promise<{ workoutId: string; version: VersionRow }> {
-  const workoutId = await saveDraft(db, workout, audience, existingId);
+  const workoutId = await saveDraft(db, workout, audience, existingId, categoryId);
   const s = summarize(workout);
   const { data: version, error } = await db.rpc("publish_workout", {
     p_workout_id: workoutId,
