@@ -172,6 +172,7 @@ const ICONS: Record<NavIcon, string> = {
   history: "M12 7v5l3 2M4 12a8 8 0 1 0 2.3-5.7M4 4v3h3",
   profile: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 4-6 8-6s8 2 8 6",
   home: "M4 11l8-7 8 7M6 10v10h12V10",
+  book: "M5 5a2 2 0 0 1 2-2h12v15H7a2 2 0 0 0-2 2zM5 20a2 2 0 0 0 2 1h12v-3M9 7h6M9 10h4",
   star: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z",
 };
 

@@ -1147,3 +1147,30 @@ describe("home library: categories and featured workouts", () => {
     }
   });
 });
+
+describe("abbreviations", () => {
+  it("lets staff keep the gym's list, one meaning per term regardless of case, and keeps it from members", async () => {
+    const a = await coach.db
+      .from("workout_abbreviations")
+      .insert({ organization_id: gymId, term: "SDHP", meaning: "Sumo deadlift high pull" })
+      .select("id")
+      .single();
+    expect(a.error).toBeNull();
+    const id = a.data!.id as string;
+    expect((await admin.db.from("workout_abbreviations").insert({ organization_id: gymId, term: "sdhp", meaning: "Other" })).error?.code).toBe("23505");
+    // Terms are written without spaces around them or an "=" (that's the key-line separator).
+    expect((await coach.db.from("workout_abbreviations").insert({ organization_id: gymId, term: " KB ", meaning: "Kettlebell" })).error?.code).toBe("23514");
+    expect((await coach.db.from("workout_abbreviations").insert({ organization_id: gymId, term: "A=B", meaning: "x" })).error?.code).toBe("23514");
+
+    expect((await member.db.from("workout_abbreviations").insert({ organization_id: gymId, term: "MINE", meaning: "x" })).error).not.toBeNull();
+    expect((await member.db.from("workout_abbreviations").select("id").eq("organization_id", gymId)).data).toEqual([]);
+    await member.db.from("workout_abbreviations").delete().eq("id", id);
+
+    const u = await admin.db.from("workout_abbreviations").update({ meaning: "Sumo deadlift high-pull" }).eq("id", id).select("meaning, created_at, updated_at").single();
+    expect(u.data?.meaning).toBe("Sumo deadlift high-pull");
+    expect(u.data!.updated_at >= u.data!.created_at).toBe(true);
+
+    const d = await coach.db.from("workout_abbreviations").delete().eq("id", id).select("id");
+    expect(d.data).toHaveLength(1);
+  });
+});

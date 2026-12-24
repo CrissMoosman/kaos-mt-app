@@ -1,5 +1,6 @@
 import type { Block, BlockExercise, BlockType, Workout } from "./types";
 import { blockColor, inferEquipment, type ParseOptions, type ParseResult } from "./parse";
+import { applyGlossary, cleanGlossary } from "./glossary";
 
 const TYPES: BlockType[] = ["intervals", "rounds", "continuous", "rest"];
 /** Longest single segment we accept: anything longer is almost certainly a typo. */
@@ -100,7 +101,8 @@ export function parseWorkoutJson(json: string, options: ParseOptions = {}): Pars
     if (focus.length) workout.focus = focus;
   }
   if (root.blocks.length > 0 && blocks.length === 0) warnings.push("No usable blocks yet.");
-  return { workout, warnings };
+  if (root.glossary !== undefined && !Array.isArray(root.glossary)) warnings.push("glossary must be a list of { term, meaning }; it was ignored.");
+  return { workout: applyGlossary(workout, options.glossary ?? [], cleanGlossary(root.glossary)), warnings };
 }
 
 function exercise(e: unknown, where: string, warnings: string[]): BlockExercise | null {

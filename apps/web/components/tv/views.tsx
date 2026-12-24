@@ -3,6 +3,7 @@
 import type React from "react";
 import {
   formatClock,
+  termsIn,
   type Block,
   type Position,
   type Segment,
@@ -50,6 +51,15 @@ export function Lobby(props: {
           ))}
         </ol>
         {summary.equipment.length > 0 && <p className="lobby-equip">Equipment: {summary.equipment.join(", ")}</p>}
+        {workout.glossary?.length ? (
+          <p className="lobby-equip lobby-key">
+            {workout.glossary.map((g) => (
+              <span key={g.term}>
+                <strong>{g.term}</strong> {g.meaning}
+              </span>
+            ))}
+          </p>
+        ) : null}
         <button className="start-btn" onClick={props.onStart} autoFocus>
           {props.startLabel ?? "Press OK to turn on sound and start"}
         </button>
@@ -142,6 +152,7 @@ function WorkView(props: { workout: Workout; timeline: Timeline; pos: Position; 
         <div className="exercise" style={{ fontSize: nameSize(segment.label) }}>
           {segment.label}
         </div>
+        <Meaning text={segment.label} workout={props.workout} />
         <div className="count">{formatClock(pos.segmentRemainingMs)}</div>
         <div className="up-next">Up next · {nextLabel(pos.next, segment)}</div>
       </section>
@@ -186,6 +197,7 @@ function RestView(props: { workout: Workout; timeline: Timeline; pos: Position; 
               </div>
             ))}
             {nextBlock.rounds > 1 && !sameBlock && <div className="rest-rounds">× {nextBlock.rounds} rounds</div>}
+            <Meaning text={nextBlock.exercises.map((e) => e.name).join("\n")} workout={workout} />
             {equipmentOf(nextBlock).length > 0 && (
               <div className="rest-equip">Grab: {equipmentOf(nextBlock).join(", ")}</div>
             )}
@@ -210,6 +222,7 @@ function PrepView(props: { workout: Workout; pos: Position }) {
             First up · {first.name}: {first.exercises[0]?.name ?? ""}
           </div>
         )}
+        {first && <Meaning text={first.exercises[0]?.name} workout={props.workout} />}
       </section>
     </main>
   );
@@ -252,6 +265,21 @@ export function TopBar(props: { left: React.ReactNode; right: React.ReactNode })
       <div className="top-left">{props.left}</div>
       <div className="top-right">{props.right}</div>
     </header>
+  );
+}
+
+/** What the abbreviations in a name mean, e.g. "SDHP · Sumo deadlift high pull". */
+export function Meaning(props: { text: string | undefined; workout: Workout; className?: string }) {
+  const terms = termsIn(props.text, props.workout.glossary);
+  if (terms.length === 0) return null;
+  return (
+    <div className={props.className ?? "meaning"}>
+      {terms.map((g) => (
+        <span key={g.term}>
+          <strong>{g.term}</strong> {g.meaning}
+        </span>
+      ))}
+    </div>
   );
 }
 

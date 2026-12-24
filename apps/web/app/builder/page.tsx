@@ -20,6 +20,9 @@ import {
   type BlockExercise,
   type Workout,
   type WorkoutWarning,
+  applyGlossary,
+  mergeGlossary,
+  type GlossaryEntry,
 } from "@kaos/engine";
 import { hasSupabase, supabase } from "@/lib/supabase";
 import { loadWorkout, saveWorkout } from "@/lib/storage";
@@ -36,6 +39,7 @@ import {
   type WorkoutRow,
 } from "@/lib/db";
 import { loadCategories, type Category } from "@/lib/library";
+import { loadAbbreviations } from "@/lib/abbreviations";
 import { formatDuration } from "@/lib/duration";
 import { BlockEditor } from "@/components/builder/BlockEditor";
 import { AddBlock, type TemplateRow } from "@/components/builder/AddBlock";
@@ -65,6 +69,8 @@ export default function BuilderPage() {
   const [workoutId, setWorkoutId] = useState<string | null>(null);
   const [version, setVersion] = useState<number | null>(null);
   const [workout, setWorkout] = useState<Workout>(EMPTY);
+  /** The gym's abbreviations, so a saved workout carries the meanings its names use. */
+  const [gymTerms, setGymTerms] = useState<GlossaryEntry[]>([]);
   const [audience, setAudience] = useState<Audience>("class");
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoryId, setCategoryId] = useState<string | null>(null);
@@ -102,11 +108,13 @@ export default function BuilderPage() {
         return;
       }
       try {
-        const [lib, tpl, cats] = await Promise.all([
+        const [lib, tpl, cats, terms] = await Promise.all([
           loadLibrary(db),
           db.from("block_templates").select("id, name, block").eq("organization_id", GYM_ID).is("archived_at", null).order("name"),
           loadCategories(db),
+          loadAbbreviations(db).catch(() => []),
         ]);
+        setGymTerms(terms.map(({ term, meaning }) => ({ term, meaning })));
         setLibrary(lib);
         setCategories(cats);
         setTemplates((tpl.data ?? []) as TemplateRow[]);
@@ -277,10 +285,13 @@ export default function BuilderPage() {
     setMsg({ ok: true, text: `Opened version ${h.version}. Publish to make it the latest version again.` });
   };
 
+  /** The workout's own meanings win over the gym's; terms it no longer uses drop out. */
+  const withKey = (w: Workout): Workout => applyGlossary(w, mergeGlossary(gymTerms, w.glossary ?? []));
+
   const save = async (publish: boolean) => {
     setBusy(true);
     setMsg(null);
-    const w = { ...workout, name: workout.name.trim() };
+    const w = withKey({ ...workout, name: workout.name.trim() });
     try {
       if (publish) {
         const r = await saveAndPublish(supabase(), w, workoutId, audience, categoryId);
@@ -293,6 +304,7 @@ export default function BuilderPage() {
         setWorkoutId(id);
         setMsg({ ok: true, text: "Draft saved." });
       }
+      setWorkout(w);
       setDirty(false);
     } catch (e) {
       setMsg({ ok: false, text: errorText(e) });
@@ -301,7 +313,7 @@ export default function BuilderPage() {
   };
 
   const preview = (speed: number) => {
-    saveWorkout({ ...workout, name: workout.name || "Preview" });
+    saveWorkout(withKey({ ...workout, name: workout.name || "Preview" }));
     window.open(`/tv/local?speed=${speed}`, "kaos-preview");
   };
 

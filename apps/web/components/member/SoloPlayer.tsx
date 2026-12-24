@@ -19,6 +19,7 @@ import { clipKey, isImageClip } from "@/lib/clips";
 import { useWakeLock } from "@/lib/live";
 import { PREP_SEC } from "@/components/tv/TvPlayer";
 import { usePlayerLoop } from "@/components/tv/usePlayerLoop";
+import { Meaning } from "@/components/tv/views";
 
 /** "End" must be tapped twice within this window. */
 const END_CONFIRM_MS = 3000;
@@ -91,6 +92,16 @@ export function SoloPlayer(props: SoloPlayerProps) {
           {summary.workIntervals} intervals · {workout.blocks.filter((b) => b.type !== "rest").length} blocks
           {Object.keys(props.clips).length ? " · demo clips ready" : ""}
         </p>
+        {workout.glossary?.length ? (
+          <dl className="glossary solo-key">
+            {workout.glossary.map((g) => (
+              <div key={g.term}>
+                <dt>{g.term}</dt>
+                <dd>{g.meaning}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
         <p className="muted small">Turn your volume up: a bell starts each move, beeps count down the last seconds.</p>
         <button className="btn wide solo-go" onClick={start}>
           Start
@@ -150,6 +161,7 @@ export function SoloPlayer(props: SoloPlayerProps) {
 
       <div className="solo-label">{seg.kind === "work" ? seg.label : seg.kind === "prep" ? "Get ready" : "Rest"}</div>
       {exercise?.swappedFrom && seg.kind === "work" && <div className="muted small">instead of {exercise.swappedFrom}</div>}
+      <Meaning text={seg.kind === "work" ? seg.label : shown} workout={workout} className="meaning solo-meaning" />
       <div className="solo-clock" aria-live="off">
         {formatClock(pos.segmentRemainingMs)}
       </div>

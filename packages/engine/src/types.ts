@@ -45,6 +45,14 @@ export interface Workout {
   autoRestSec?: number;
   /** What the workout trains, for the member library's filter (see FOCUS_OPTIONS). */
   focus?: string[];
+  /** Meanings of the abbreviations its names use, e.g. SDHP = Sumo deadlift high pull. */
+  glossary?: GlossaryEntry[];
+}
+
+export interface GlossaryEntry {
+  /** As written in exercise names, e.g. "SDHP". */
+  term: string;
+  meaning: string;
 }
 
 export type SegmentKind = "prep" | "work" | "rest";

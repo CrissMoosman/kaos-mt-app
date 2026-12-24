@@ -2529,3 +2529,103 @@ section[id] {
   padding: 6px 0;
   border-bottom: 1px solid var(--faint);
 }
+
+/* Abbreviations: what "SDHP" means, under the name */
+.meaning {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 1.4em;
+  font-size: 3.4vh;
+  color: var(--dim);
+  margin: 0.4vh 0 1.6vh;
+}
+.meaning strong {
+  color: var(--ink);
+  margin-right: 0.35em;
+}
+.tv-list .meaning {
+  font-size: 2.6vh;
+  margin-top: 2vh;
+}
+.lobby-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4em 1.6em;
+  color: var(--dim);
+}
+.lobby-key strong {
+  color: var(--ink);
+  margin-right: 0.35em;
+}
+.solo-meaning {
+  font-size: 14px;
+  justify-content: center;
+  margin: 6px 0 0;
+}
+
+.glossary-box {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--faint);
+  border-radius: 10px;
+}
+.glossary-box h3 {
+  margin: 0 0 6px;
+}
+.glossary {
+  margin: 0 0 10px;
+}
+.glossary div {
+  display: flex;
+  gap: 10px;
+  padding: 3px 0;
+}
+.glossary dt {
+  font-weight: 800;
+  min-width: 4.5em;
+}
+.glossary dd {
+  margin: 0;
+}
+.solo-key {
+  text-align: left;
+  margin: 12px auto;
+  max-width: 320px;
+}
+.abbrev-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+.abbrev-form .field {
+  margin: 0;
+}
+.abbrev-form .grow {
+  flex: 1 1 220px;
+}
+.abbrev-list li form input {
+  background: #111;
+  color: var(--ink);
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: 16px var(--font);
+  min-width: 0;
+  width: 7em;
+}
+.abbrev-list li form input + input {
+  flex: 1 1 220px;
+  width: auto;
+}
+.abbrev-details {
+  margin-top: 16px;
+}
+.abbrev-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.prep-main .meaning {
+  justify-content: center;
+}

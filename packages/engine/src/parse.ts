@@ -1,4 +1,5 @@
-import type { Block, BlockExercise, Workout } from "./types";
+import type { Block, BlockExercise, GlossaryEntry, Workout } from "./types";
+import { KEY_HEADING, applyGlossary, parseKeyLine } from "./glossary";
 
 /**
  * Paste import: reads workouts in the format coaches already write, e.g.
@@ -10,11 +11,14 @@ import type { Block, BlockExercise, Workout } from "./types";
  *
  * and turns them into blocks. Repeating patterns ("Halos, Swings, Halos,
  * Swings" at 30 s each) become one block of 2 exercises × 2 rounds.
+ * Key lines such as "SDHP = Sumo deadlift high pull" explain abbreviations.
  */
 
 export interface ParseOptions {
   name?: string;
   id?: string;
+  /** The gym's abbreviations; the workout keeps the ones its names use. */
+  glossary?: GlossaryEntry[];
 }
 
 export interface ParseResult {
@@ -89,6 +93,7 @@ interface RawBlock {
 export function parseWorkoutText(text: string, options: ParseOptions = {}): ParseResult {
   const warnings: string[] = [];
   const raws: RawBlock[] = [];
+  const key: GlossaryEntry[] = [];
 
   text.split(/\r?\n/).forEach((rawLine, i) => {
     const line = cleanLine(rawLine);
@@ -107,6 +112,13 @@ export function parseWorkoutText(text: string, options: ParseOptions = {}): Pars
         name: ex[3]!.trim(),
         line: lineNo,
       });
+      return;
+    }
+
+    if (KEY_HEADING.test(line)) return;
+    const entry = parseKeyLine(line);
+    if (entry) {
+      key.push(entry);
       return;
     }
 
@@ -199,14 +211,8 @@ export function parseWorkoutText(text: string, options: ParseOptions = {}): Pars
 
   if (blocks.length === 0) warnings.push("No blocks found. Start each block with a line like \"Cardio - 4 minutes\".");
 
-  return {
-    workout: {
-      id: options.id ?? "pasted",
-      name: options.name ?? "Pasted workout",
-      blocks,
-    },
-    warnings,
-  };
+  const workout: Workout = { id: options.id ?? "pasted", name: options.name ?? "Pasted workout", blocks };
+  return { workout: applyGlossary(workout, options.glossary ?? [], key), warnings };
 }
 
 function fmt(sec: number): string {

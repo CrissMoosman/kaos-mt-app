@@ -38,6 +38,6 @@ describe("grouping the library by category", () => {
   });
 
   it("calls everything 'All workouts' when the gym has no categories", () => {
-    expect(groupByCategory([w("a")], [], {})[0].name).toBe("All workouts");
+    expect(groupByCategory([w("a")], [], {})[0]?.name).toBe("All workouts");
   });
 });
