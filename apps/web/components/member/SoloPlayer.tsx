@@ -133,25 +133,36 @@ export function SoloPlayer(props: SoloPlayerProps) {
   const nextText = pos.next
     ? pos.next.kind === "work"
       ? pos.next.label
-      : `Rest ${formatClock(pos.next.durationMs)}`
+      : "Rest"
     : "Finish";
+  const segDone = seg.durationMs > 0 ? Math.min(1, Math.max(0, 1 - pos.segmentRemainingMs / seg.durationMs)) : 0;
+  const phase = paused ? "Paused" : seg.kind === "work" ? "Work" : seg.kind === "rest" ? "Rest" : "Get ready";
+  // The phase pill already says "Get ready" or "Rest", so the title says what comes of it.
+  const title = seg.kind === "work" ? seg.label : seg.kind === "prep" ? (shown ?? "Get ready") : "Recover";
 
   return (
-    <main className={`solo phase-${seg.kind}${paused ? " is-paused" : ""}`}>
+    <main className={`solo solo-play phase-${seg.kind}${paused ? " is-paused" : ""}`}>
       <div className="solo-stage">
         <div className="solo-side">
-          <div className="solo-status">
-            <div className="solo-status-block">{seg.blockIndex >= 0 ? seg.blockName : "Get ready"}</div>
-            <div className="solo-status-row">
-              <span>{seg.rounds > 1 && seg.kind === "work" ? `Round ${seg.round} of ${seg.rounds}` : ""}</span>
-              <span>{formatClock(pos.totalRemainingMs)} left</span>
+          <div className="glass solo-status">
+            <div className="solo-status-top">
+              <span className="solo-chip">{seg.blockIndex >= 0 ? seg.blockName : "Warm-up"}</span>
+              {seg.rounds > 1 && seg.kind === "work" && (
+                <span className="solo-mono" aria-label={`Round ${seg.round} of ${seg.rounds}`}>
+                  R{seg.round}/{seg.rounds}
+                </span>
+              )}
             </div>
-            <div className="solo-progress">
+            <div className="solo-status-total">
+              <span className="solo-mono solo-total-left">{formatClock(pos.totalRemainingMs)}</span>
+              <span className="solo-caption">left</span>
+            </div>
+            <div className="solo-progress" role="progressbar" aria-valuenow={Math.round(pos.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
               <div style={{ width: `${Math.round(pos.progress * 1000) / 10}%` }} />
             </div>
           </div>
 
-          <div className="solo-clip">
+          <div className="glass solo-clip">
             {clip ? (
               isImageClip(clip.path) ? (
                 <img src={clip.url} alt={`How to do ${shown}`} />
@@ -159,26 +170,59 @@ export function SoloPlayer(props: SoloPlayerProps) {
                 <video key={clip.url} src={clip.url} autoPlay loop muted playsInline aria-label={`How to do ${shown}`} />
               )
             ) : (
-              <div className="solo-clip-none">{shown ?? ""}</div>
+              <div className="solo-clip-none">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M8 5.5v13l10.5-6.5z" />
+                </svg>
+                <span>{shown ?? ""}</span>
+              </div>
             )}
-            {seg.kind !== "work" && shown && <div className="solo-clip-tag">Next: {shown}</div>}
+            {seg.kind !== "work" && shown && <div className="solo-clip-tag">Next · {shown}</div>}
           </div>
         </div>
 
-        <div className="solo-now">
-          <div className="solo-label">{seg.kind === "work" ? seg.label : seg.kind === "prep" ? "Get ready" : "Rest"}</div>
-          {exercise?.swappedFrom && seg.kind === "work" && <div className="muted small">instead of {exercise.swappedFrom}</div>}
+        <div className="glass solo-now">
+          <div className="solo-phase">
+            <span className="solo-dot" />
+            {phase}
+          </div>
+          <div className="solo-label">{title}</div>
+          {exercise?.swappedFrom && seg.kind === "work" && <div className="solo-caption solo-swap">instead of {exercise.swappedFrom}</div>}
           <Meaning text={seg.kind === "work" ? seg.label : shown} workout={workout} className="meaning solo-meaning" />
-          <div className="solo-clock" aria-live="off">
-            {formatClock(pos.segmentRemainingMs)}
+          <div className="solo-ring">
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <defs>
+                <linearGradient id="solo-ring-grad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" className="solo-ring-a" />
+                  <stop offset="100%" className="solo-ring-b" />
+                </linearGradient>
+              </defs>
+              <circle className="solo-ring-track" cx="50" cy="50" r="45" />
+              <circle
+                className="solo-ring-bar"
+                cx="50"
+                cy="50"
+                r="45"
+                pathLength={100}
+                strokeDasharray="100"
+                strokeDashoffset={100 - segDone * 100}
+              />
+            </svg>
+            <div className="solo-clock" aria-live="off">
+              {formatClock(pos.segmentRemainingMs)}
+            </div>
           </div>
         </div>
 
-        <div className="solo-next">
-          <span className="solo-next-label">{pos.next ? "Up next" : "Last one"}</span>
-          {nextText}
+        <div className="glass solo-next">
+          <div className="solo-next-text">
+            <span className="solo-caption">{pos.next ? "Up next" : "Last one"}</span>
+            <span className="solo-next-name">{nextText}</span>
+          </div>
+          {pos.next && <span className="solo-mono solo-next-time">{formatClock(pos.next.durationMs)}</span>}
         </div>
       </div>
+
       {!soundOn && !session.muted && (
         <button className="pill warn solo-sound" onClick={() => setSoundOn(armAudio())}>
           Sound is off · tap to turn it on
@@ -187,20 +231,24 @@ export function SoloPlayer(props: SoloPlayerProps) {
 
       <div className="solo-controls">
         <button className="solo-btn" onClick={() => dispatch({ type: "previous" })} aria-label="Back">
-          ◀
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 5h2v14H6zM20 5v14L9 12z" />
+          </svg>
         </button>
         <button className="solo-btn main" onClick={() => dispatch({ type: paused ? "resume" : "pause" })}>
           {paused ? "Resume" : "Pause"}
         </button>
         <button className="solo-btn" onClick={() => dispatch({ type: "next" })} aria-label="Skip">
-          ▶
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M16 5h2v14h-2zM4 5v14l11-7z" />
+          </svg>
         </button>
       </div>
       <div className="solo-secondary">
-        <button className="link-btn" onClick={() => dispatch({ type: "extend", sec: 30 })}>
+        <button className="solo-ghost" onClick={() => dispatch({ type: "extend", sec: 30 })}>
           +30 s
         </button>
-        <button className={`link-btn${confirmEnd ? " danger" : ""}`} onClick={end}>
+        <button className={`solo-ghost${confirmEnd ? " danger" : ""}`} onClick={end}>
           {confirmEnd ? "Tap again to end" : "End workout"}
         </button>
       </div>
