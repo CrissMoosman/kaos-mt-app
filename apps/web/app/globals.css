@@ -1870,20 +1870,57 @@ li.dragging .ex-row {
   padding: 18px;
 }
 
-.solo-top {
+/* Two columns: status and demo card on the left, the move and its clock on
+   the right, what's next across both. */
+.solo-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px 16px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.solo-side {
   display: flex;
-  justify-content: space-between;
-  font-size: 14px;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.solo-status {
+  background: #141414;
+  border: 1px solid var(--faint);
+  border-radius: 12px;
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 12px;
   color: var(--dim);
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
+}
+
+.solo-status-row {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin-top: 2px;
+}
+
+.solo-status-block {
+  display: block;
+  color: var(--ink);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .solo-progress {
   height: 4px;
   background: var(--faint);
   border-radius: 2px;
-  margin: 8px 0 12px;
+  margin-top: 7px;
   overflow: hidden;
 }
 
@@ -1895,9 +1932,9 @@ li.dragging .ex-row {
 .solo-clip {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 4 / 3;
   background: #0d0d0d;
-  border-radius: 14px;
+  border-radius: 12px;
   overflow: hidden;
 }
 
@@ -1915,34 +1952,45 @@ li.dragging .ex-row {
   align-items: center;
   justify-content: center;
   color: var(--dim);
-  font-size: 20px;
-  padding: 16px;
+  font-size: 15px;
+  padding: 10px;
 }
 
 .solo-clip-tag {
   position: absolute;
-  left: 10px;
-  bottom: 10px;
+  left: 8px;
+  bottom: 8px;
+  right: 8px;
+  width: fit-content;
+  max-width: calc(100% - 16px);
   background: rgba(0, 0, 0, 0.7);
-  padding: 4px 10px;
+  padding: 3px 9px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.solo-now {
+  min-width: 0;
+  text-align: left;
 }
 
 .solo-label {
-  font-size: 30px;
+  font-size: clamp(20px, 6vw, 30px);
   font-weight: 800;
   line-height: 1.1;
-  margin-top: 14px;
   text-transform: uppercase;
+  overflow-wrap: anywhere;
 }
 
 .solo-clock {
-  font-size: min(30vw, 150px);
+  font-size: min(16vw, 96px);
   font-weight: 800;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  margin: 6px 0 4px;
+  margin-top: 10px;
 }
 
 .solo.is-paused .solo-clock {
@@ -1950,8 +1998,25 @@ li.dragging .ex-row {
 }
 
 .solo-next {
-  font-size: 17px;
-  min-height: 24px;
+  grid-column: 1 / -1;
+  background: #141414;
+  border: 1px solid var(--faint);
+  border-radius: 12px;
+  padding: 14px 16px;
+  font-size: clamp(20px, 5.6vw, 26px);
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.solo-next-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 3px;
 }
 
 .solo-sound {
@@ -2558,8 +2623,7 @@ section[id] {
   margin-right: 0.35em;
 }
 .solo-meaning {
-  font-size: 14px;
-  justify-content: center;
+  font-size: 13px;
   margin: 6px 0 0;
 }
 

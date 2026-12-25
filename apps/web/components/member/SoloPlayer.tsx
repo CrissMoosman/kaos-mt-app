@@ -132,40 +132,53 @@ export function SoloPlayer(props: SoloPlayerProps) {
   const paused = session.status === "paused";
   const nextText = pos.next
     ? pos.next.kind === "work"
-      ? `Up next: ${pos.next.label}`
-      : `Up next: rest ${formatClock(pos.next.durationMs)}`
-    : "Last one";
+      ? pos.next.label
+      : `Rest ${formatClock(pos.next.durationMs)}`
+    : "Finish";
 
   return (
     <main className={`solo phase-${seg.kind}${paused ? " is-paused" : ""}`}>
-      <div className="solo-top">
-        <span>{seg.blockIndex >= 0 ? seg.blockName : "Get ready"}</span>
-        <span>{seg.rounds > 1 && seg.kind === "work" ? `Round ${seg.round} of ${seg.rounds}` : formatClock(pos.totalRemainingMs) + " left"}</span>
-      </div>
-      <div className="solo-progress">
-        <div style={{ width: `${Math.round(pos.progress * 1000) / 10}%` }} />
-      </div>
+      <div className="solo-stage">
+        <div className="solo-side">
+          <div className="solo-status">
+            <div className="solo-status-block">{seg.blockIndex >= 0 ? seg.blockName : "Get ready"}</div>
+            <div className="solo-status-row">
+              <span>{seg.rounds > 1 && seg.kind === "work" ? `Round ${seg.round} of ${seg.rounds}` : ""}</span>
+              <span>{formatClock(pos.totalRemainingMs)} left</span>
+            </div>
+            <div className="solo-progress">
+              <div style={{ width: `${Math.round(pos.progress * 1000) / 10}%` }} />
+            </div>
+          </div>
 
-      <div className="solo-clip">
-        {clip ? (
-          isImageClip(clip.path) ? (
-            <img src={clip.url} alt={`How to do ${shown}`} />
-          ) : (
-            <video key={clip.url} src={clip.url} autoPlay loop muted playsInline aria-label={`How to do ${shown}`} />
-          )
-        ) : (
-          <div className="solo-clip-none">{shown ?? ""}</div>
-        )}
-        {seg.kind !== "work" && shown && <div className="solo-clip-tag">Next: {shown}</div>}
-      </div>
+          <div className="solo-clip">
+            {clip ? (
+              isImageClip(clip.path) ? (
+                <img src={clip.url} alt={`How to do ${shown}`} />
+              ) : (
+                <video key={clip.url} src={clip.url} autoPlay loop muted playsInline aria-label={`How to do ${shown}`} />
+              )
+            ) : (
+              <div className="solo-clip-none">{shown ?? ""}</div>
+            )}
+            {seg.kind !== "work" && shown && <div className="solo-clip-tag">Next: {shown}</div>}
+          </div>
+        </div>
 
-      <div className="solo-label">{seg.kind === "work" ? seg.label : seg.kind === "prep" ? "Get ready" : "Rest"}</div>
-      {exercise?.swappedFrom && seg.kind === "work" && <div className="muted small">instead of {exercise.swappedFrom}</div>}
-      <Meaning text={seg.kind === "work" ? seg.label : shown} workout={workout} className="meaning solo-meaning" />
-      <div className="solo-clock" aria-live="off">
-        {formatClock(pos.segmentRemainingMs)}
+        <div className="solo-now">
+          <div className="solo-label">{seg.kind === "work" ? seg.label : seg.kind === "prep" ? "Get ready" : "Rest"}</div>
+          {exercise?.swappedFrom && seg.kind === "work" && <div className="muted small">instead of {exercise.swappedFrom}</div>}
+          <Meaning text={seg.kind === "work" ? seg.label : shown} workout={workout} className="meaning solo-meaning" />
+          <div className="solo-clock" aria-live="off">
+            {formatClock(pos.segmentRemainingMs)}
+          </div>
+        </div>
+
+        <div className="solo-next">
+          <span className="solo-next-label">{pos.next ? "Up next" : "Last one"}</span>
+          {nextText}
+        </div>
       </div>
-      <div className="solo-next muted">{nextText}</div>
       {!soundOn && !session.muted && (
         <button className="pill warn solo-sound" onClick={() => setSoundOn(armAudio())}>
           Sound is off · tap to turn it on
