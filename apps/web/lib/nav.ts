@@ -42,6 +42,7 @@ export function navFor(role: Role | null | undefined): NavGroup[] {
     title: "Train",
     items: [
       { href: "/app", label: "Workouts", icon: "workouts" },
+      { href: "/app?view=program", label: "My program", icon: "calendar" },
       { href: "/app?view=history", label: "History", icon: "history" },
       { href: "/app?view=profile", label: "Profile & TV", icon: "profile" },
     ],

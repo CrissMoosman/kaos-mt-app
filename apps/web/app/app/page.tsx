@@ -22,6 +22,8 @@ import { flushOutbox, readOutbox, summarizeHistory, type CompletionRow } from "@
 import { clearPlay, readPlay, savePlay, type SoloPlay } from "@/lib/solo";
 import { newSession } from "@kaos/engine";
 import { AppShell } from "@/components/nav/AppShell";
+import { MyProgramView, todaysProgramWorkouts } from "@/components/member/MyProgram";
+import { myPrograms, type MyPrograms } from "@/lib/programs";
 import { Logo } from "@/components/brand/Logo";
 
 /**
@@ -30,7 +32,9 @@ import { Logo } from "@/components/brand/Logo";
  */
 
 type Load = "loading" | "signed-out" | "error" | "ready";
-type View = { kind: "library" } | { kind: "workout"; id: string } | { kind: "history" } | { kind: "profile" };
+type View = { kind: "library" } | { kind: "workout"; id: string } | { kind: "history" } | { kind: "profile" } | { kind: "program" };
+type PageView = "history" | "profile" | "program";
+const PAGE_VIEWS: PageView[] = ["history", "profile", "program"];
 
 const NO_KB_KEY = "kaos.member.noKettlebell";
 
@@ -41,6 +45,8 @@ export default function MemberApp() {
   const [status, setStatus] = useState<MemberAppStatus | null>(null);
   const [library, setLibrary] = useState<VersionRow[] | null>(null);
   const [extras, setExtras] = useState<LibraryExtras | null>(null);
+  const [programs, setPrograms] = useState<MyPrograms | null>(null);
+  const [programsFailed, setProgramsFailed] = useState(false);
   const [view, setView] = useState<View>({ kind: "library" });
   const [error, setError] = useState<string | null>(null);
 
@@ -52,13 +58,16 @@ export default function MemberApp() {
       setStatus(s);
       const open = s.access === "staff" || (s.access === "member" && s.waiverAccepted);
       if (open) {
-        const [lib, ex] = await Promise.all([
+        const [lib, ex, prog] = await Promise.all([
           homeLibrary(db, GYM_ID),
-          // Categories and picks are extras: the library still opens without them.
+          // Categories, picks and programs are extras: the library still opens without them.
           libraryExtras(db, GYM_ID).catch(() => null),
+          myPrograms(db, GYM_ID).catch(() => null),
         ]);
         setLibrary(lib);
         setExtras(ex);
+        setPrograms(prog);
+        setProgramsFailed(prog === null);
       } else setLibrary(null);
       setLoad("ready");
     } catch (e) {
@@ -114,9 +123,9 @@ export default function MemberApp() {
     window.scrollTo(0, 0);
   };
   const onNavigate = (href: string) => {
-    const m = /^\/app(?:\?view=(history|profile))?$/.exec(href);
+    const m = /^\/app(?:\?view=(history|profile|program))?$/.exec(href);
     if (!m) return false;
-    go({ kind: (m[1] as "history" | "profile" | undefined) ?? "library" });
+    go({ kind: (m[1] as PageView | undefined) ?? "library" });
     return true;
   };
 
@@ -202,6 +211,12 @@ export default function MemberApp() {
     return <WaiverScreen db={db!} waiverId={status.waiver.id} defaultName={status.name ?? ""} onAccepted={check} />;
   }
 
+  // Workouts a member can open: the home library plus anything in their programs.
+  const versions = new Map<string, VersionRow>();
+  for (const v of programs?.versions ?? []) versions.set(v.id, v);
+  for (const v of library ?? []) versions.set(v.id, v);
+  const opened = view.kind === "workout" ? versions.get(view.id) : undefined;
+
   return (
     <AppShell active={navHref(view)} onNavigate={onNavigate} className="page member">
       {error && <p className="error">{error}</p>}
@@ -209,12 +224,15 @@ export default function MemberApp() {
         <Profile db={db!} email={email} staff={status.access === "staff"} onSignOut={signOut} />
       ) : view.kind === "history" ? (
         <HistoryView db={db!} />
-      ) : view.kind === "workout" && library?.find((v) => v.id === view.id) ? (
-        <WorkoutDetail db={db!} version={library.find((v) => v.id === view.id)!} onBack={() => window.history.back()} />
+      ) : view.kind === "program" ? (
+        <MyProgramView data={programs} failed={programsFailed} versions={versions} onOpen={(id) => go({ kind: "workout", id })} />
+      ) : opened ? (
+        <WorkoutDetail db={db!} version={opened} onBack={() => window.history.back()} />
       ) : (
         <Library
           library={library ?? []}
           extras={extras}
+          programs={programs}
           staff={status.access === "staff"}
           onOpen={(id) => go({ kind: "workout", id })}
         />
@@ -224,12 +242,12 @@ export default function MemberApp() {
 }
 
 function viewFromUrl(): View {
-  const v = new URLSearchParams(window.location.search).get("view");
-  return v === "history" || v === "profile" ? { kind: v } : { kind: "library" };
+  const v = new URLSearchParams(window.location.search).get("view") as PageView | null;
+  return v && PAGE_VIEWS.includes(v) ? { kind: v } : { kind: "library" };
 }
 
 function navHref(v: View): string {
-  return v.kind === "history" || v.kind === "profile" ? `/app?view=${v.kind}` : "/app";
+  return (PAGE_VIEWS as string[]).includes(v.kind) ? `/app?view=${v.kind}` : "/app";
 }
 
 function Shell(props: { children: React.ReactNode }) {
@@ -358,7 +376,13 @@ function WorkoutCard(props: { version: VersionRow; label?: string; onOpen: (id: 
   );
 }
 
-function Library(props: { library: VersionRow[]; extras: LibraryExtras | null; staff: boolean; onOpen: (id: string) => void }) {
+function Library(props: {
+  library: VersionRow[];
+  extras: LibraryExtras | null;
+  programs: MyPrograms | null;
+  staff: boolean;
+  onOpen: (id: string) => void;
+}) {
   const [length, setLength] = useState<LengthFilter>("any");
   const [noEquipment, setNoEquipment] = useState(false);
   const test = LENGTHS.find((l) => l.id === length)!.test;
@@ -394,6 +418,9 @@ function Library(props: { library: VersionRow[]; extras: LibraryExtras | null; s
   const pick = (workoutId: string | null | undefined) => (workoutId ? props.library.find((v) => v.workout_id === workoutId) : undefined);
   const day = pick(ex?.day);
   const week = pick(ex?.week);
+  const programToday = todaysProgramWorkouts(props.programs)
+    .map(({ program, day: d }) => ({ program, version: props.programs!.versions.find((v) => v.id === d.version_id) }))
+    .filter((x): x is { program: (typeof x)["program"]; version: VersionRow } => !!x.version);
 
   return (
     <>
@@ -419,6 +446,13 @@ function Library(props: { library: VersionRow[]; extras: LibraryExtras | null; s
       )}
       <h1>Workouts</h1>
       {props.staff && <p className="muted small">You’re signed in as staff: this is what members see.</p>}
+      {programToday.length > 0 && (
+        <div className="featured-row">
+          {programToday.map(({ program, version }) => (
+            <WorkoutCard key={`${program.id}-${version.id}`} version={version} label={`Today · ${program.name}`} onOpen={props.onOpen} />
+          ))}
+        </div>
+      )}
       {(day || week) && (
         <div className="featured-row">
           {day && <WorkoutCard version={day} label="Workout of the day" onOpen={props.onOpen} />}
@@ -526,7 +560,7 @@ function WorkoutDetail(props: { db: ReturnType<typeof supabase>; version: Versio
   return (
     <>
       <button className="link-btn" onClick={props.onBack}>
-        ← Workouts
+        ← Back
       </button>
       <h1>{original.name}</h1>
       <p className="member-total">{formatClock(props.version.total_ms)}</p>

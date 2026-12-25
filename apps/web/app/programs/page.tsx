@@ -108,6 +108,10 @@ function ProgramList({ db }: { db: SupabaseClient }) {
                         {p.weeks} weeks · {workouts} workout{workouts === 1 ? "" : "s"}
                       </dd>
                     </div>
+                    <div>
+                      <dt>Members</dt>
+                      <dd>{p.members.length === 0 ? "None yet" : p.members.length}</dd>
+                    </div>
                   </dl>
                   {p.description && <p className="muted small program-desc">{p.description}</p>}
                 </div>

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { VersionRow } from "./db";
 import { GYM_ID } from "./gym";
 import { addDays, mondayOf } from "./library";
 
@@ -24,6 +25,8 @@ export type Program = {
   weeks: number;
   updated_at: string;
   days: ProgramDay[];
+  /** User ids of the members following it. */
+  members: string[];
 };
 
 /** What the editor saves; id is null for a new program. */
@@ -34,6 +37,7 @@ export type ProgramDraft = {
   starts_on: string;
   weeks: number;
   days: ProgramDay[];
+  members: string[];
 };
 
 // ---------------------------------------------------------------------------
@@ -136,13 +140,21 @@ export function checkDraft(d: ProgramDraft): string | null {
 // Database
 // ---------------------------------------------------------------------------
 
-type ProgramRow = Omit<Program, "days"> & { training_program_days: ProgramDay[] | null };
+type ProgramRow = Omit<Program, "days" | "members"> & {
+  training_program_days: ProgramDay[] | null;
+  training_program_members: { user_id: string }[] | null;
+};
 
-const COLUMNS = "id, name, description, starts_on, ends_on, weeks, updated_at, training_program_days(day, workout_id, note)";
+const COLUMNS =
+  "id, name, description, starts_on, ends_on, weeks, updated_at, training_program_days(day, workout_id, note), training_program_members(user_id)";
 
 function fromRow(r: ProgramRow): Program {
-  const { training_program_days, ...rest } = r;
-  return { ...rest, days: plannedDays(training_program_days ?? []) };
+  const { training_program_days, training_program_members, ...rest } = r;
+  return {
+    ...rest,
+    days: plannedDays(training_program_days ?? []),
+    members: (training_program_members ?? []).map((m) => m.user_id),
+  };
 }
 
 export async function loadPrograms(db: SupabaseClient): Promise<Program[]> {
@@ -169,6 +181,7 @@ export async function saveProgram(db: SupabaseClient, d: ProgramDraft): Promise<
     p_starts_on: d.starts_on,
     p_weeks: d.weeks,
     p_days: plannedDays(d.days).map((x) => ({ day: x.day, workout_id: x.workout_id, note: x.note.trim() })),
+    p_members: d.members,
   });
   if (error) throw error;
   return data as string;
@@ -177,4 +190,66 @@ export async function saveProgram(db: SupabaseClient, d: ProgramDraft): Promise<
 export async function deleteProgram(db: SupabaseClient, id: string): Promise<void> {
   const { error } = await db.from("training_programs").delete().eq("id", id);
   if (error) throw error;
+}
+
+// ---------------------------------------------------------------------------
+// The member's view
+// ---------------------------------------------------------------------------
+
+export type MyProgramDay = {
+  day: number;
+  note: string;
+  workout_id: string | null;
+  workout_name: string | null;
+  /** The published version to play; null when the workout isn't ready (unpublished or removed). */
+  version_id: string | null;
+};
+
+export type MyProgram = {
+  id: string;
+  name: string;
+  description: string;
+  starts_on: string;
+  ends_on: string;
+  weeks: number;
+  days: MyProgramDay[];
+};
+
+export type Completion = { workout_id: string; on: string };
+
+export type MyPrograms = {
+  today: string;
+  programs: MyProgram[];
+  versions: VersionRow[];
+  completions: Completion[];
+};
+
+export async function myPrograms(db: SupabaseClient, org = GYM_ID): Promise<MyPrograms> {
+  const { data, error } = await db.rpc("my_programs", { p_org: org });
+  if (error) throw error;
+  return data as MyPrograms;
+}
+
+/**
+ * Which of a program's days are done, from the member's finished workouts.
+ * Each finished workout ticks off one day with that workout in the same
+ * program week: the latest one not yet done on or before the day it was
+ * finished, or else (done ahead of time) the next one. A skipped week stays
+ * skipped.
+ */
+export function doneDays(p: { starts_on: string; ends_on: string; days: { day: number; workout_id: string | null }[] }, completions: Completion[]): Set<number> {
+  const done = new Set<number>();
+  const inProgram = completions
+    .filter((c) => c.on >= p.starts_on && c.on <= p.ends_on)
+    .sort((a, b) => a.on.localeCompare(b.on));
+  for (const c of inProgram) {
+    const at = daysBetween(p.starts_on, c.on);
+    const week = Math.floor(at / 7);
+    const open = p.days
+      .filter((d) => d.workout_id === c.workout_id && !done.has(d.day) && Math.floor(d.day / 7) === week)
+      .sort((a, b) => a.day - b.day);
+    const pick = open.filter((d) => d.day <= at).pop() ?? open[0];
+    if (pick) done.add(pick.day);
+  }
+  return done;
 }

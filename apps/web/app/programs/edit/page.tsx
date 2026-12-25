@@ -7,6 +7,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { AppShell } from "@/components/nav/AppShell";
 import { useStaffDb } from "@/components/coach/useStaffDb";
 import { GYM_ID, errorText } from "@/lib/db";
+import type { MemberListRow } from "@/lib/members";
 import { addDays, gymToday } from "@/lib/library";
 import {
   MAX_DESCRIPTION_LENGTH,
@@ -27,6 +28,15 @@ import {
 } from "@/lib/programs";
 
 type WorkoutOption = { id: string; name: string; audience: "class" | "home"; current_version: number | null };
+type MemberOption = { id: string; name: string; email: string; paused: boolean };
+
+/** Members who can follow a program: those who have signed in to the app and are still with the gym. */
+function memberOptions(rows: MemberListRow[]): MemberOption[] {
+  return rows
+    .filter((r) => r.user_id && (r.status === "active" || r.status === "paused"))
+    .map((r) => ({ id: r.user_id!, name: r.full_name?.trim() || r.email || "Member", email: r.email ?? "", paused: r.status === "paused" }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+}
 
 export default function EditProgramPage() {
   const staff = useStaffDb();
@@ -52,6 +62,8 @@ function ProgramEditor({ db }: { db: SupabaseClient }) {
   const [draft, setDraft] = useState<ProgramDraft | null>(null);
   const [today, setToday] = useState<string | null>(null);
   const [workouts, setWorkouts] = useState<WorkoutOption[]>([]);
+  const [members, setMembers] = useState<MemberOption[]>([]);
+  const [memberSearch, setMemberSearch] = useState("");
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +74,7 @@ function ProgramEditor({ db }: { db: SupabaseClient }) {
         const params = new URLSearchParams(window.location.search);
         const id = params.get("id");
         const copy = params.get("copy");
-        const [t, w, existing] = await Promise.all([
+        const [t, w, m, existing] = await Promise.all([
           gymToday(db),
           db
             .from("workouts")
@@ -70,11 +82,14 @@ function ProgramEditor({ db }: { db: SupabaseClient }) {
             .eq("organization_id", GYM_ID)
             .is("archived_at", null)
             .order("name"),
+          db.rpc("member_list", { p_org: GYM_ID }),
           id || copy ? loadProgram(db, (id ?? copy)!) : Promise.resolve(null),
         ]);
         if (w.error) throw w.error;
+        if (m.error) throw m.error;
         setToday(t);
         setWorkouts((w.data ?? []) as WorkoutOption[]);
+        setMembers(memberOptions((m.data ?? []) as MemberListRow[]));
         if ((id || copy) && !existing) {
           setError("That program no longer exists.");
           return;
@@ -89,10 +104,11 @@ function ProgramEditor({ db }: { db: SupabaseClient }) {
             starts_on: nextStart(t),
             weeks: existing.weeks,
             days: existing.days,
+            members: existing.members,
           });
           setDirty(true);
         } else {
-          setDraft({ id: null, name: "", description: "", starts_on: nextStart(t), weeks: PROGRAM_WEEKS, days: [] });
+          setDraft({ id: null, name: "", description: "", starts_on: nextStart(t), weeks: PROGRAM_WEEKS, days: [], members: [] });
         }
       } catch (e) {
         setError(errorText(e));
@@ -128,6 +144,12 @@ function ProgramEditor({ db }: { db: SupabaseClient }) {
   const homeWorkouts = workouts.filter((w) => w.audience === "home");
   const total = draft.days.filter((d) => d.workout_id).length;
   const problem = checkDraft(draft);
+  const chosen = new Set(draft.members);
+  const toggleMember = (id: string, on: boolean) =>
+    update({ members: on ? [...draft.members.filter((x) => x !== id), id] : draft.members.filter((x) => x !== id) });
+  const q = memberSearch.trim().toLowerCase();
+  const memberMatches = members.filter((m) => !q || m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q));
+  // Followers who aren't in the list any more (left the gym) are dropped on save by the database.
 
   async function save() {
     if (!draft) return;
@@ -192,6 +214,47 @@ function ProgramEditor({ db }: { db: SupabaseClient }) {
             placeholder="Who it's for and what it builds"
           />
         </label>
+      </div>
+
+      <div className="card program-members">
+        <div className="program-week-head">
+          <h2>Members following this program</h2>
+          <span className="muted small">{draft.members.filter((id) => members.some((m) => m.id === id)).length} chosen</span>
+        </div>
+        <p className="muted small">
+          They’ll see it under My program in the app and can play every workout in it, class workouts included.
+        </p>
+        {members.length === 0 ? (
+          <p className="muted small">No members have signed in to the app yet. They show up here once they have.</p>
+        ) : (
+          <>
+            {members.length > 8 && (
+              <input
+                className="program-member-search"
+                type="search"
+                value={memberSearch}
+                onChange={(e) => setMemberSearch(e.target.value)}
+                placeholder="Search members"
+                aria-label="Search members"
+              />
+            )}
+            <ul className="program-member-list">
+              {memberMatches.map((m) => (
+                <li key={m.id}>
+                  <label>
+                    <input type="checkbox" checked={chosen.has(m.id)} onChange={(e) => toggleMember(m.id, e.target.checked)} />
+                    <span>
+                      <strong>{m.name}</strong>
+                      {m.email && m.email !== m.name && <span className="muted small"> · {m.email}</span>}
+                      {m.paused && <span className="muted small"> · paused</span>}
+                    </span>
+                  </label>
+                </li>
+              ))}
+              {memberMatches.length === 0 && <li className="muted small">No one matches.</li>}
+            </ul>
+          </>
+        )}
       </div>
 
       {workouts.length === 0 && (

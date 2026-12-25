@@ -1238,3 +1238,108 @@ describe("training programs", () => {
     expect((await service.from("training_program_days").select("day").eq("program_id", id)).data).toEqual([]);
   });
 });
+
+describe("members following programs", () => {
+  let follower: { db: SupabaseClient; id: string };
+  beforeAll(async () => {
+    follower = await person("follower");
+    await service.rpc("apply_gymdesk_roster", {
+      p_org: gymId,
+      p_members: [{ id: `gd-follower-${run}`, email: `follower-${run}@example.test`, name: "Fol Lower", active: true }],
+      p_full: false,
+    });
+    const s = await follower.db.rpc("member_app_status", { p_org: gymId });
+    const a = await follower.db.rpc("accept_waiver", { p_waiver_id: s.data.waiver.id, p_typed_name: "Fol Lower", p_device: "test" });
+    if (a.error) throw a.error;
+  });
+  afterAll(async () => {
+    if (follower) await service.auth.admin.deleteUser(follower.id).catch(() => undefined);
+  });
+
+  it("opens a class workout to the members a program is assigned to, and only them", async () => {
+    // A published class workout: not in the home library.
+    const w = await coach.db
+      .from("workouts")
+      .insert({ organization_id: gymId, name: `Class for program ${run}`, draft: workout, created_by: coach.id })
+      .select("id")
+      .single();
+    const classId = w.data!.id as string;
+    const s = summarize(workout);
+    const totals = { totalMs: s.totalMs, workMs: s.workMs, restMs: s.restMs, workIntervals: s.workIntervals, equipment: s.equipment };
+    const v = await coach.db.rpc("publish_workout", { p_workout_id: classId, p_data: workout, p_totals: totals });
+    const classVersion = v.data.id as string;
+
+    const today = (await follower.db.rpc("gym_today", { p_org: gymId })).data as string;
+    const save = (members: string[] | null) =>
+      coach.db.rpc("save_training_program", {
+        p_org: gymId,
+        p_id: null,
+        p_name: "Assigned camp",
+        p_description: "",
+        p_starts_on: today,
+        p_weeks: 4,
+        p_days: [{ day: 0, workout_id: classId, note: "Go hard" }],
+        p_members: members,
+      });
+    const versionVisible = async () =>
+      ((await follower.db.from("workout_versions").select("id").eq("id", classVersion)).data ?? []).length > 0;
+    const finish = (clientId: string) =>
+      follower.db.rpc("record_completion", {
+        p_client_id: clientId,
+        p_version_id: classVersion,
+        p_started_at: new Date(Date.now() - 30 * 60_000).toISOString(),
+        p_finished_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+        p_active_ms: 23 * 60_000,
+        p_completed: true,
+        p_no_kettlebell: false,
+      });
+
+    // Not assigned: nothing to see or log. Coaches can't be put on a program.
+    const unassigned = await save([coach.id]);
+    expect(unassigned.error).toBeNull();
+    expect((await service.from("training_program_members").select("user_id").eq("program_id", unassigned.data)).data).toEqual([]);
+    expect(await versionVisible()).toBe(false);
+    expect((await follower.db.rpc("workout_clips", { p_version_id: classVersion })).error?.code).toBe("42501");
+    expect((await finish(randomUUID())).error?.code).toBe("42501");
+    expect(((await follower.db.rpc("my_programs", { p_org: gymId })).data as { programs: unknown[] }).programs).toEqual([]);
+
+    // Assigned: the program shows with its workout ready to play, and finishing it is logged.
+    const assigned = await save([follower.id]);
+    expect(assigned.error).toBeNull();
+    expect(await versionVisible()).toBe(true);
+    expect((await follower.db.rpc("workout_clips", { p_version_id: classVersion })).error).toBeNull();
+    expect((await finish(randomUUID())).error).toBeNull();
+    const mine = (await follower.db.rpc("my_programs", { p_org: gymId })).data as {
+      today: string;
+      programs: { name: string; days: { day: number; note: string; version_id: string }[] }[];
+      versions: { id: string }[];
+      completions: { workout_id: string; on: string }[];
+    };
+    expect(mine.today).toBe(today);
+    expect(mine.programs).toHaveLength(1);
+    expect(mine.programs[0]).toMatchObject({ name: "Assigned camp", days: [{ day: 0, note: "Go hard", version_id: classVersion }] });
+    expect(mine.versions.map((x) => x.id)).toEqual([classVersion]);
+    expect(mine.completions).toEqual([{ workout_id: classId, on: today }]);
+
+    // Members only see their own assignments, and can't change them.
+    expect((await follower.db.from("training_program_members").select("program_id")).data).toEqual([{ program_id: assigned.data }]);
+    expect((await follower.db.from("training_program_members").delete().eq("program_id", assigned.data).select()).data).toEqual([]);
+    expect(
+      (await follower.db.from("training_program_members").insert({ program_id: unassigned.data, organization_id: gymId, user_id: follower.id })).error,
+    ).not.toBeNull();
+
+    // Saving without p_members leaves who follows it alone; an empty list takes everyone off.
+    expect(
+      (
+        await coach.db.rpc("save_training_program", {
+          p_org: gymId, p_id: assigned.data, p_name: "Assigned camp", p_description: "", p_starts_on: today, p_weeks: 4, p_days: [],
+        })
+      ).error,
+    ).toBeNull();
+    expect((await coach.db.from("training_program_members").select("user_id").eq("program_id", assigned.data)).data).toHaveLength(1);
+    await coach.db.from("training_program_members").delete().eq("program_id", assigned.data);
+    expect(await versionVisible()).toBe(false);
+
+    await coach.db.from("training_programs").delete().in("id", [assigned.data, unassigned.data]);
+  });
+});

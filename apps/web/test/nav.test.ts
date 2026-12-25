@@ -5,7 +5,7 @@ const hrefs = (role: Parameters<typeof navFor>[0]) => navFor(role).flatMap((g) =
 
 describe("menu drawer links", () => {
   it("members only see their own training pages", () => {
-    expect(hrefs("member")).toEqual(["/app", "/app?view=history", "/app?view=profile"]);
+    expect(hrefs("member")).toEqual(["/app", "/app?view=program", "/app?view=history", "/app?view=profile"]);
     expect(hrefs(null)).toEqual(hrefs("member"));
   });
 
@@ -15,7 +15,7 @@ describe("menu drawer links", () => {
     expect(h).toContain("/remote");
     expect(h).toContain("/coach#members");
     expect(h).not.toContain("/coach#pair-tv");
-    expect(h.filter((x) => x.startsWith("/app"))).toEqual(["/app", "/app?view=history", "/app?view=profile"]);
+    expect(h.filter((x) => x.startsWith("/app"))).toEqual(["/app", "/app?view=program", "/app?view=history", "/app?view=profile"]);
   });
 
   it("admins also pair TVs", () => {

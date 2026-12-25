@@ -3202,6 +3202,64 @@ section[id] {
   font: 14px var(--font);
 }
 
+.program-members {
+  margin-bottom: 12px;
+}
+
+.program-members p {
+  margin: 0 0 10px;
+}
+
+.program-member-search {
+  width: 100%;
+  margin-bottom: 8px;
+  background: #0b0b0b;
+  color: var(--ink);
+  border: 1px solid #333;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font: 15px var(--font);
+}
+
+.program-member-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.program-member-list label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #0b0b0b;
+  border: 1px solid #1d1d1d;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.program-member-list label:has(input:checked) {
+  border-color: var(--red);
+}
+
+.program-member-list input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--red);
+}
+
+.program-member-list span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .program-savebar {
   position: sticky;
   bottom: 0;
@@ -3230,4 +3288,192 @@ section[id] {
     flex-direction: row;
     gap: 8px;
   }
+}
+
+/* Member: My program */
+.my-program {
+  margin-bottom: 28px;
+}
+
+.my-program-head h2 {
+  margin: 0 0 2px;
+  font-size: 22px;
+}
+
+.my-program-head > p {
+  margin: 0;
+}
+
+.my-program-desc {
+  margin: 8px 0 0 !important;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.my-program-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 14px;
+}
+
+.my-program-bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 99px;
+  background: #222;
+  overflow: hidden;
+}
+
+.my-program-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--red), #ff8a3d);
+}
+
+.my-week {
+  background: #111;
+  border: 1px solid #262626;
+  border-radius: 12px;
+  margin-bottom: 10px;
+}
+
+.my-week summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 14px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.my-week summary::-webkit-details-marker {
+  display: none;
+}
+
+.my-week summary::after {
+  content: "▾";
+  color: var(--dim);
+  transition: transform 0.15s;
+}
+
+.my-week:not([open]) summary::after {
+  transform: rotate(-90deg);
+}
+
+.my-days {
+  list-style: none;
+  margin: 0;
+  padding: 0 10px 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.my-day {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 8px;
+  border-radius: 10px;
+  background: #0b0b0b;
+  border: 1px solid #1a1a1a;
+}
+
+.my-day.is-today {
+  border-color: var(--red);
+  background: linear-gradient(180deg, rgba(229, 56, 59, 0.1), #0b0b0b 80%);
+}
+
+.my-day.is-past {
+  opacity: 0.75;
+}
+
+.my-day-date {
+  display: flex;
+  flex-direction: column;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dim);
+  padding-top: 4px;
+}
+
+.my-day.is-today .my-day-date {
+  color: var(--ink);
+}
+
+.my-day-today {
+  font-size: 11px;
+  color: #ff8a8c;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.my-day-body {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.my-day-workout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: #161616;
+  border: 1px solid #2a2a2a;
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+.my-day-workout.is-unready {
+  cursor: default;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.my-day-check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #444;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.my-day-workout.is-done .my-day-check {
+  border-color: #2fbf71;
+  background: #2fbf71;
+  color: #000;
+}
+
+.my-day-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+.my-day-go {
+  color: var(--dim);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.my-day-note {
+  margin: 0;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.8);
 }
