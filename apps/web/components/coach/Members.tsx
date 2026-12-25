@@ -3,7 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { GYM_ID, errorText, type Role } from "@/lib/db";
-import { rosterFromCsv, syncRoster, toCsv, type CsvRoster, type MemberListRow, type WaiverRow } from "@/lib/members";
+import {
+  addManualMember,
+  isEmail,
+  rosterFromCsv,
+  setManualMemberActive,
+  syncRoster,
+  toCsv,
+  type CsvRoster,
+  type MemberListRow,
+  type WaiverRow,
+} from "@/lib/members";
 
 /** Coach page: members synced from GymDesk, their app access and the waiver. */
 export function Members(props: { db: SupabaseClient; role: Role }) {
@@ -39,10 +49,23 @@ export function Members(props: { db: SupabaseClient; role: Role }) {
     await refresh();
   };
 
+  const setManualActive = async (r: MemberListRow, active: boolean) => {
+    if (!r.email) return;
+    if (!active && !window.confirm(`Turn off app access for ${r.full_name ?? r.email}?`)) return;
+    setError(null);
+    try {
+      await setManualMemberActive(db, GYM_ID, r.email, active);
+    } catch (err) {
+      setError(errorText(err));
+    }
+    await refresh();
+  };
+
   const signedIn = rows?.filter((r) => r.user_id) ?? [];
   const waiting = rows?.filter((r) => !r.user_id && r.gymdesk_active) ?? [];
   const lastSync = rows?.reduce<string | null>((a, r) => (r.synced_at && (!a || r.synced_at > a) ? r.synced_at : a), null);
-  const list = showAll ? (rows ?? []) : signedIn;
+  // Hand-added members show even before they sign in, so the coach sees them land.
+  const list = showAll ? (rows ?? []) : (rows ?? []).filter((r) => r.user_id || (r.source === "manual" && r.gymdesk_active));
   const byUser = summarizeActivity(activity);
   const recent = activity.filter((a) => Date.now() - Date.parse(a.finished_at) < 7 * 24 * 3600_000).slice(0, 30);
 
@@ -52,11 +75,20 @@ export function Members(props: { db: SupabaseClient; role: Role }) {
         <h2>Members</h2>
       </div>
       <p className="muted">
-        Members join and pay in GymDesk, then sign in to the member app at <code>/app</code> with the same email.
+        Members join and pay in GymDesk, then sign in to the member app at <code>/app</code> with the same email. To
+        let in someone who isn’t in GymDesk, add them by hand below.
         {lastSync && <> Last GymDesk sync: {new Date(lastSync).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.</>}
       </p>
       {error && <p className="error">{error}</p>}
       {note && <p className="pill ok">{note}</p>}
+
+      <AddMember
+        db={db}
+        onAdded={async (text) => {
+          setNote(text);
+          await refresh();
+        }}
+      />
 
       {rows && (
         <>
@@ -88,6 +120,10 @@ export function Members(props: { db: SupabaseClient; role: Role }) {
                     <td>
                       {r.gymdesk_active == null ? (
                         <span className="pill warn">not on roster</span>
+                      ) : r.source === "manual" ? (
+                        <span className={`pill ${r.gymdesk_active ? "ok" : "bad"}`}>
+                          {r.gymdesk_active ? "added by hand" : "access off"}
+                        </span>
                       ) : r.gymdesk_active ? (
                         <span className="pill ok">active</span>
                       ) : (
@@ -117,7 +153,22 @@ export function Members(props: { db: SupabaseClient; role: Role }) {
                       )}
                     </td>
                     <td>
-                      {r.user_id && r.status === "active" && (
+                      {r.source === "manual" && r.gymdesk_active && !r.user_id && (
+                        <button className="link-btn danger" onClick={() => void setManualActive(r, false)}>
+                          Remove
+                        </button>
+                      )}
+                      {r.source === "manual" && r.gymdesk_active && r.user_id && r.status === "active" && (
+                        <button className="link-btn danger" onClick={() => void setManualActive(r, false)}>
+                          Turn off access
+                        </button>
+                      )}
+                      {r.source === "manual" && r.gymdesk_active === false && (
+                        <button className="link-btn" onClick={() => void setManualActive(r, true)}>
+                          Turn access back on
+                        </button>
+                      )}
+                      {r.source !== "manual" && r.user_id && r.status === "active" && (
                         <button className="link-btn danger" onClick={() => void setPaused(r.user_id!, true)}>
                           Pause access
                         </button>
@@ -167,6 +218,84 @@ export function Members(props: { db: SupabaseClient; role: Role }) {
       />
       {role === "admin" && <WaiverAdmin db={db} current={waiver} onPublished={refresh} />}
     </section>
+  );
+}
+
+function AddMember(props: { db: SupabaseClient; onAdded: (note: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [plan, setPlan] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const add = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isEmail(email)) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await addManualMember(props.db, GYM_ID, { email: email.trim(), name, plan });
+      const who = name.trim() || email.trim().toLowerCase();
+      setEmail("");
+      setName("");
+      setPlan("");
+      await props.onAdded(
+        r.status === "already_in_gymdesk"
+          ? `${who} is already an active GymDesk member, so they can sign in now.`
+          : r.status === "updated"
+            ? `Updated ${who}. They can sign in at /app with that email.`
+            : `Added ${who}. They can sign in at /app with that email.`,
+      );
+    } catch (err) {
+      setError(errorText(err));
+    }
+    setBusy(false);
+  };
+
+  if (!open) {
+    return (
+      <div className="btn-row">
+        <button className="btn" onClick={() => setOpen(true)}>
+          + Add a member
+        </button>
+      </div>
+    );
+  }
+  return (
+    <form className="card add-member" onSubmit={(e) => void add(e)}>
+      <h3>Add a member</h3>
+      <p className="muted small">
+        They’ll be able to create an account at <code>/app</code> with this email. GymDesk syncs won’t remove them; turn
+        their access off here when they leave.
+      </p>
+      <div className="add-member-fields">
+        <label className="field">
+          <span>Email</span>
+          <input type="email" required autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Name</span>
+          <input maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Note (optional)</span>
+          <input maxLength={60} placeholder="e.g. Remote trial" value={plan} onChange={(e) => setPlan(e.target.value)} />
+        </label>
+      </div>
+      {error && <p className="error">{error}</p>}
+      <div className="btn-row">
+        <button className="btn" type="submit" disabled={busy || !email.trim()}>
+          {busy ? "Adding…" : "Add member"}
+        </button>
+        <button className="btn secondary" type="button" onClick={() => setOpen(false)}>
+          Close
+        </button>
+      </div>
+    </form>
   );
 }
 

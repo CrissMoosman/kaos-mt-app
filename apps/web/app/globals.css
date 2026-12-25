@@ -3477,3 +3477,18 @@ section[id] {
   font-size: 14px;
   color: rgba(255, 255, 255, 0.8);
 }
+
+/* Coach: add a member by hand */
+.add-member-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 14px;
+}
+@media (max-width: 720px) {
+  .add-member-fields {
+    grid-template-columns: 1fr;
+  }
+}
+.member-table .pill {
+  white-space: nowrap;
+}

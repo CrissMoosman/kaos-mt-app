@@ -26,6 +26,8 @@ export type MemberListRow = {
   waiver_version: number | null;
   waiver_accepted_at: string | null;
   synced_at: string | null;
+  /** Where the roster entry came from; null when not on the roster. */
+  source: "gymdesk" | "manual" | null;
 };
 
 export type SyncResult = { received: number; active: number; removed: number; restored: number };
@@ -46,6 +48,34 @@ export async function syncRoster(db: SupabaseClient, org: string, members: Roste
   const { data, error } = await db.rpc("apply_gymdesk_roster", { p_org: org, p_members: members, p_full: full });
   if (error) throw error;
   return data as SyncResult;
+}
+
+export type AddMemberResult = { status: "added" | "updated" | "already_in_gymdesk" };
+
+/** Adds someone by hand, so they can sign in at /app with that email. */
+export async function addManualMember(
+  db: SupabaseClient,
+  org: string,
+  m: { email: string; name?: string; plan?: string },
+): Promise<AddMemberResult> {
+  const { data, error } = await db.rpc("add_manual_member", {
+    p_org: org,
+    p_email: m.email,
+    p_name: m.name ?? null,
+    p_plan: m.plan ?? null,
+  });
+  if (error) throw error;
+  return data as AddMemberResult;
+}
+
+/** Turns a hand-added member's access off or back on. */
+export async function setManualMemberActive(db: SupabaseClient, org: string, email: string, active: boolean): Promise<void> {
+  const { error } = await db.rpc("set_manual_member_active", { p_org: org, p_email: email, p_active: active });
+  if (error) throw error;
+}
+
+export function isEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
 /** The waiver this device is on, for the acceptance record. */

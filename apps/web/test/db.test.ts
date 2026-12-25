@@ -780,6 +780,56 @@ describe("members: GymDesk roster, waiver and access", () => {
     expect(rows.find((r) => r.email === email("lapsed"))).toMatchObject({ status: "not signed in", gymdesk_active: false });
   });
 
+  it("lets staff add a member by hand, whom GymDesk syncs leave alone", async () => {
+    const hand = await person("handadded");
+    try {
+      const add = (db: SupabaseClient, e: string, name?: string) =>
+        db.rpc("add_manual_member", { p_org: gymId, p_email: e, p_name: name ?? null, p_plan: "Remote trial" });
+      // Only staff, and only a real email.
+      expect((await add(member.db, email("handadded"))).error).not.toBeNull();
+      expect((await add(stranger.db, email("handadded"))).error).not.toBeNull();
+      expect((await add(coach.db, "not-an-email")).error).not.toBeNull();
+      expect((await appStatus(hand.db)).access).toBe("not_found");
+
+      expect((await add(coach.db, `  ${email("handadded").toUpperCase()} `, "Hand Added")).data).toEqual({ status: "added" });
+      expect((await add(coach.db, email("handadded"))).data).toEqual({ status: "updated" });
+      // Someone already active in GymDesk needs no manual entry.
+      expect((await add(coach.db, email("leaver"))).data).toEqual({ status: "already_in_gymdesk" });
+
+      // Listed before they sign in, then they get in like any member.
+      const listed = async () =>
+        ((await coach.db.rpc("member_list", { p_org: gymId })).data as { email: string; source: string | null; status: string; full_name: string | null; gymdesk_active: boolean }[]).find(
+          (r) => r.email === email("handadded"),
+        );
+      expect(await listed()).toMatchObject({ source: "manual", status: "not signed in", full_name: "Hand Added", gymdesk_active: true });
+      expect((await appStatus(hand.db)).access).toBe("member");
+      expect(await listed()).toMatchObject({ source: "manual", status: "active" });
+
+      // A full GymDesk sync doesn't remove them, nor can a sync overwrite the entry.
+      const sync = await service.rpc("apply_gymdesk_roster", {
+        p_org: gymId,
+        p_members: [...roster(), { id: `manual:${email("handadded")}`, email: email("handadded"), active: false }],
+        p_full: true,
+      });
+      expect(sync.error).toBeNull();
+      expect((await appStatus(hand.db)).access).toBe("member");
+
+      // Staff turn their access off and on.
+      const set = (db: SupabaseClient, active: boolean) =>
+        db.rpc("set_manual_member_active", { p_org: gymId, p_email: email("handadded"), p_active: active });
+      expect((await set(member.db, false)).error).not.toBeNull();
+      expect((await coach.db.rpc("set_manual_member_active", { p_org: gymId, p_email: email("joiner"), p_active: false })).error).not.toBeNull();
+      expect((await set(coach.db, false)).error).toBeNull();
+      expect((await appStatus(hand.db)).access).toBe("removed");
+      expect(await listed()).toMatchObject({ status: "removed", gymdesk_active: false });
+      expect((await set(coach.db, true)).error).toBeNull();
+      expect((await appStatus(hand.db)).access).toBe("member");
+    } finally {
+      await service.auth.admin.deleteUser(hand.id).catch(() => undefined);
+      await service.from("gymdesk_roster").delete().eq("organization_id", gymId).eq("source", "manual");
+    }
+  });
+
   it("takes single-member events from the sync endpoint without touching anyone else", async () => {
     const { POST } = await import("../app/api/gymdesk/sync/route");
     const saved = { ...process.env };
