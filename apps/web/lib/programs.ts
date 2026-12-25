@@ -1,0 +1,180 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { GYM_ID } from "./gym";
+import { addDays, mondayOf } from "./library";
+
+/**
+ * Training programs: a block of weeks (four by default) planned from the
+ * gym's workouts. Days are numbered from 0, the start date. Dates are plain
+ * "YYYY-MM-DD" strings, like lib/library.ts.
+ */
+
+export const PROGRAM_WEEKS = 4;
+export const MAX_NAME_LENGTH = 60;
+export const MAX_DESCRIPTION_LENGTH = 500;
+export const MAX_NOTE_LENGTH = 80;
+
+export type ProgramDay = { day: number; workout_id: string | null; note: string };
+
+export type Program = {
+  id: string;
+  name: string;
+  description: string;
+  starts_on: string;
+  ends_on: string;
+  weeks: number;
+  updated_at: string;
+  days: ProgramDay[];
+};
+
+/** What the editor saves; id is null for a new program. */
+export type ProgramDraft = {
+  id: string | null;
+  name: string;
+  description: string;
+  starts_on: string;
+  weeks: number;
+  days: ProgramDay[];
+};
+
+// ---------------------------------------------------------------------------
+// Dates and status
+// ---------------------------------------------------------------------------
+
+export function endOf(startsOn: string, weeks: number): string {
+  return addDays(startsOn, weeks * 7 - 1);
+}
+
+/** The Monday after today, or today when it is a Monday: where a new program starts by default. */
+export function nextStart(today: string): string {
+  const monday = mondayOf(today);
+  return monday === today ? today : addDays(monday, 7);
+}
+
+export type ProgramStatus =
+  | { kind: "upcoming"; daysUntil: number }
+  | { kind: "running"; week: number; day: number }
+  | { kind: "finished" };
+
+export function programStatus(p: { starts_on: string; ends_on: string }, today: string): ProgramStatus {
+  if (today < p.starts_on) return { kind: "upcoming", daysUntil: daysBetween(today, p.starts_on) };
+  if (today > p.ends_on) return { kind: "finished" };
+  const day = daysBetween(p.starts_on, today);
+  return { kind: "running", week: Math.floor(day / 7) + 1, day };
+}
+
+export function statusLabel(s: ProgramStatus): string {
+  switch (s.kind) {
+    case "upcoming":
+      return s.daysUntil === 1 ? "Starts tomorrow" : `Starts in ${s.daysUntil} days`;
+    case "running":
+      return `Running · week ${s.week}`;
+    case "finished":
+      return "Finished";
+  }
+}
+
+/** Running programs first, then upcoming by start date, then finished ones, newest first. */
+export function sortPrograms<T extends { starts_on: string; ends_on: string; name: string }>(list: T[], today: string): T[] {
+  const rank = (p: T) => ({ running: 0, upcoming: 1, finished: 2 })[programStatus(p, today).kind];
+  return [...list].sort((a, b) => {
+    const r = rank(a) - rank(b);
+    if (r) return r;
+    if (rank(a) === 2) return b.ends_on.localeCompare(a.ends_on);
+    return a.starts_on.localeCompare(b.starts_on) || a.name.localeCompare(b.name);
+  });
+}
+
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/** "Mon 5 Jan 2027". */
+export function longDate(day: string): string {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/** "Mon 5 Jan". */
+export function shortDate(day: string): string {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
+/** Days that have a workout or a note, in order. */
+export function plannedDays(days: ProgramDay[]): ProgramDay[] {
+  return days.filter((d) => d.workout_id || d.note.trim()).sort((a, b) => a.day - b.day);
+}
+
+/** Copies one week's plan over another, leaving the rest alone. */
+export function copyWeek(days: ProgramDay[], from: number, to: number): ProgramDay[] {
+  const kept = days.filter((d) => Math.floor(d.day / 7) !== to);
+  const copied = days
+    .filter((d) => Math.floor(d.day / 7) === from)
+    .map((d) => ({ ...d, day: to * 7 + (d.day % 7) }));
+  return plannedDays([...kept, ...copied]);
+}
+
+export function checkDraft(d: ProgramDraft): string | null {
+  if (!d.name.trim()) return "Give the program a name.";
+  if (d.name.trim().length > MAX_NAME_LENGTH) return `Keep the name to ${MAX_NAME_LENGTH} characters.`;
+  if (d.description.trim().length > MAX_DESCRIPTION_LENGTH) return `Keep the description to ${MAX_DESCRIPTION_LENGTH} characters.`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.starts_on)) return "Pick a start date.";
+  if (d.days.some((x) => x.note.trim().length > MAX_NOTE_LENGTH)) return `Keep day notes to ${MAX_NOTE_LENGTH} characters.`;
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Database
+// ---------------------------------------------------------------------------
+
+type ProgramRow = Omit<Program, "days"> & { training_program_days: ProgramDay[] | null };
+
+const COLUMNS = "id, name, description, starts_on, ends_on, weeks, updated_at, training_program_days(day, workout_id, note)";
+
+function fromRow(r: ProgramRow): Program {
+  const { training_program_days, ...rest } = r;
+  return { ...rest, days: plannedDays(training_program_days ?? []) };
+}
+
+export async function loadPrograms(db: SupabaseClient): Promise<Program[]> {
+  const { data, error } = await db.from("training_programs").select(COLUMNS).eq("organization_id", GYM_ID);
+  if (error) throw error;
+  return ((data ?? []) as unknown as ProgramRow[]).map(fromRow);
+}
+
+export async function loadProgram(db: SupabaseClient, id: string): Promise<Program | null> {
+  const { data, error } = await db.from("training_programs").select(COLUMNS).eq("id", id).maybeSingle();
+  if (error) throw error;
+  return data ? fromRow(data as unknown as ProgramRow) : null;
+}
+
+/** Creates or replaces a program with its schedule; returns its id. */
+export async function saveProgram(db: SupabaseClient, d: ProgramDraft): Promise<string> {
+  const problem = checkDraft(d);
+  if (problem) throw new Error(problem);
+  const { data, error } = await db.rpc("save_training_program", {
+    p_org: GYM_ID,
+    p_id: d.id,
+    p_name: d.name.trim(),
+    p_description: d.description.trim(),
+    p_starts_on: d.starts_on,
+    p_weeks: d.weeks,
+    p_days: plannedDays(d.days).map((x) => ({ day: x.day, workout_id: x.workout_id, note: x.note.trim() })),
+  });
+  if (error) throw error;
+  return data as string;
+}
+
+export async function deleteProgram(db: SupabaseClient, id: string): Promise<void> {
+  const { error } = await db.from("training_programs").delete().eq("id", id);
+  if (error) throw error;
+}

@@ -1174,3 +1174,67 @@ describe("abbreviations", () => {
     expect(d.data).toHaveLength(1);
   });
 });
+
+describe("training programs", () => {
+  it("lets staff save a program with its schedule in one go, and keeps programs from members", async () => {
+    const w = await coach.db
+      .from("workouts")
+      .insert({ organization_id: gymId, name: `Program workout ${run}`, draft: workout, created_by: coach.id })
+      .select("id")
+      .single();
+    expect(w.error).toBeNull();
+    const workoutId = w.data!.id as string;
+
+    const save = (db: SupabaseClient, id: string | null, days: unknown[], weeks = 4) =>
+      db.rpc("save_training_program", {
+        p_org: gymId,
+        p_id: id,
+        p_name: "  Fight camp  ",
+        p_description: "Four weeks before the smoker",
+        p_starts_on: "2027-01-04",
+        p_weeks: weeks,
+        p_days: days,
+      });
+
+    const created = await save(coach.db, null, [
+      { day: 0, workout_id: workoutId, note: "" },
+      { day: 2, workout_id: null, note: "Run 3 miles" },
+      { day: 3, workout_id: null, note: "  " }, // empty days are left out
+    ]);
+    expect(created.error).toBeNull();
+    const id = created.data as string;
+
+    const read = async () =>
+      (
+        await admin.db
+          .from("training_programs")
+          .select("name, starts_on, ends_on, training_program_days(day, workout_id, note)")
+          .eq("id", id)
+          .single()
+      ).data!;
+    let p = await read();
+    expect(p.name).toBe("Fight camp");
+    expect(p.ends_on).toBe("2027-01-31");
+    expect(p.training_program_days).toHaveLength(2);
+
+    // Saving again replaces the schedule.
+    expect((await save(admin.db, id, [{ day: 27, workout_id: workoutId, note: "Test day" }])).error).toBeNull();
+    p = await read();
+    expect(p.training_program_days).toEqual([{ day: 27, workout_id: workoutId, note: "Test day" }]);
+
+    // Days must fall inside the program.
+    expect((await save(coach.db, id, [{ day: 28, workout_id: workoutId, note: "" }])).error?.code).toBe("23514");
+
+    // Members can't plan or see programs.
+    expect((await save(member.db, null, [])).error?.code).toBe("42501");
+    expect((await member.db.from("training_programs").select("id").eq("organization_id", gymId)).data).toEqual([]);
+    expect((await member.db.from("training_program_days").select("day").eq("program_id", id)).data).toEqual([]);
+
+    // Removing a workout leaves the day's note in place; deleting the program takes its days.
+    await service.from("workouts").delete().eq("id", workoutId);
+    p = await read();
+    expect(p.training_program_days).toEqual([{ day: 27, workout_id: null, note: "Test day" }]);
+    expect((await coach.db.from("training_programs").delete().eq("id", id).select("id")).data).toHaveLength(1);
+    expect((await service.from("training_program_days").select("day").eq("program_id", id)).data).toEqual([]);
+  });
+});
