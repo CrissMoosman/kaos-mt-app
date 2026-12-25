@@ -3492,3 +3492,44 @@ section[id] {
 .member-table .pill {
   white-space: nowrap;
 }
+
+/* Staff: switch between the coach tools and the member app */
+.view-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  margin: 12px 14px 4px;
+  padding: 4px;
+  border: 1px solid #262626;
+  border-radius: 12px;
+  background: #0d0d0d;
+}
+.view-switch button {
+  border: 0;
+  border-radius: 9px;
+  padding: 8px 6px;
+  background: none;
+  color: var(--dim);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.view-switch button.on {
+  background: var(--red, #d71920);
+  color: #fff;
+}
+.view-switch button:not(.on):hover {
+  color: #fff;
+  background: #1a1a1a;
+}
+.shell-top-back {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  text-decoration: none;
+  padding: 6px 10px;
+  border: 1px solid #333;
+  border-radius: 999px;
+}

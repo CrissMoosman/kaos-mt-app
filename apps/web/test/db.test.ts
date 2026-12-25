@@ -858,6 +858,71 @@ describe("members: GymDesk roster, waiver and access", () => {
     }
   });
 
+  it("lets only admins make a test member account with a password, never over a real account", async () => {
+    const { POST } = await import("../app/api/admin/test-member/route");
+    const saved = { ...process.env };
+    process.env.NEXT_PUBLIC_SUPABASE_URL = status.API_URL;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = status.SERVICE_ROLE_KEY;
+    const gym = "00000000-0000-4000-8000-000000000001";
+    const boss = await person("testadmin");
+    const real = await person("realperson");
+    const testEmail = email("testmember");
+    const pw1 = `First-${run}-pass`;
+    const pw2 = `Second-${run}-pass`;
+    let testId: string | undefined;
+    const call = async (db: SupabaseClient | null, body: object) => {
+      const token = db ? (await db.auth.getSession()).data.session?.access_token : undefined;
+      return POST(
+        new Request("http://localhost/api/admin/test-member", {
+          method: "POST",
+          headers: token ? { authorization: `Bearer ${token}` } : {},
+          body: JSON.stringify(body),
+        }),
+      );
+    };
+    const signIn = async (password: string) => {
+      const db = newClient();
+      const r = await db.auth.signInWithPassword({ email: testEmail, password });
+      return { db, error: r.error, id: r.data.user?.id };
+    };
+    try {
+      await service.from("organization_members").insert({ organization_id: gym, user_id: boss.id, role: "admin", status: "active" });
+      await service.from("organization_members").insert({ organization_id: gym, user_id: real.id, role: "coach", status: "active" });
+
+      // Nobody signed in, coaches and bad input are turned away.
+      expect((await call(null, { email: testEmail, password: pw1 })).status).toBe(401);
+      expect((await call(real.db, { email: testEmail, password: pw1 })).status).toBe(403);
+      expect((await call(boss.db, { email: "nope", password: pw1 })).status).toBe(400);
+      expect((await call(boss.db, { email: testEmail, password: "short" })).status).toBe(400);
+
+      // Made, confirmed and a member: signs in and gets into the member app.
+      const made = await call(boss.db, { email: testEmail.toUpperCase(), password: pw1, name: "Tess Member" });
+      expect(made.status).toBe(200);
+      expect(await made.json()).toEqual({ status: "created", email: testEmail });
+      const first = await signIn(pw1);
+      expect(first.error).toBeNull();
+      testId = first.id;
+      expect((await first.db.rpc("member_app_status", { p_org: gym })).data).toMatchObject({ access: "member", name: "Tess Member" });
+
+      // Again: a new password; the old one stops working.
+      const again = await call(boss.db, { email: testEmail, password: pw2 });
+      expect(await again.json()).toEqual({ status: "updated", email: testEmail });
+      expect((await signIn(pw1)).error).not.toBeNull();
+      expect((await signIn(pw2)).error).toBeNull();
+
+      // A real account's password can't be changed this way.
+      const takeover = await call(boss.db, { email: email("realperson"), password: pw2 });
+      expect(takeover.status).toBe(409);
+      expect((await service.from("organization_members").select("role").eq("organization_id", gym).eq("user_id", real.id).single()).data).toEqual({ role: "coach" });
+    } finally {
+      if (testId) await service.auth.admin.deleteUser(testId).catch(() => undefined);
+      await service.from("gymdesk_roster").delete().eq("organization_id", gym).eq("gymdesk_member_id", `manual:${testEmail}`);
+      await service.auth.admin.deleteUser(boss.id).catch(() => undefined);
+      await service.auth.admin.deleteUser(real.id).catch(() => undefined);
+      process.env = saved;
+    }
+  });
+
   it("still lets a whole gym be deleted, waivers included", async () => {
     const g = await service.from("organizations").insert({ name: `Gone ${run}`, slug: `gone-${run}` }).select("id").single();
     const w = await service.from("waivers").insert({ organization_id: g.data!.id, version: 1, title: "W", body: "B" }).select("id").single();

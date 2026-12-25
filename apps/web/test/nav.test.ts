@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { homeFor, isStaff, navFor, roleLabel } from "../lib/nav";
+import { homeFor, homeForView, isStaff, navFor, roleLabel, viewModeFor } from "../lib/nav";
 
 const hrefs = (role: Parameters<typeof navFor>[0]) => navFor(role).flatMap((g) => g.items.map((i) => i.href));
 
@@ -15,12 +15,25 @@ describe("menu drawer links", () => {
     expect(h).toContain("/remote");
     expect(h).toContain("/coach#members");
     expect(h).not.toContain("/coach#pair-tv");
-    expect(h.filter((x) => x.startsWith("/app"))).toEqual(["/app", "/app?view=program", "/app?view=history", "/app?view=profile"]);
+    expect(h.filter((x) => x.startsWith("/app"))).toEqual([]);
   });
 
   it("admins also pair TVs", () => {
     expect(hrefs("admin")).toContain("/coach#pair-tv");
-    expect(navFor("admin").map((g) => g.title)).toEqual(["Coach", "Gym admin", "Member view"]);
+    expect(navFor("admin").map((g) => g.title)).toEqual(["Coach", "Gym admin"]);
+  });
+
+  it("lets staff switch to the member view and back", () => {
+    expect(viewModeFor("/app")).toBe("member");
+    expect(viewModeFor("/app?view=program")).toBe("member");
+    expect(viewModeFor("/coach")).toBe("coach");
+    expect(viewModeFor("/programs")).toBe("coach");
+    expect(viewModeFor("/apple")).toBe("coach");
+    expect(navFor("admin", "member")).toEqual(navFor("member"));
+    expect(navFor("coach", "member")).toEqual(navFor("member"));
+    expect(navFor("member", "coach")).toEqual(navFor("member"));
+    expect(homeForView("member")).toBe("/app");
+    expect(homeForView("coach")).toBe("/coach");
   });
 
   it("sends each role to its dashboard", () => {

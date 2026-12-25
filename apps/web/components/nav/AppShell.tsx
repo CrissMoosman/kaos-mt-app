@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Logo } from "@/components/brand/Logo";
 import { supabase } from "@/lib/supabase";
-import { homeFor, navFor, roleLabel, type NavIcon } from "@/lib/nav";
+import { homeFor, homeForView, isStaff, navFor, roleLabel, viewModeFor, type NavIcon, type ViewMode } from "@/lib/nav";
 import { useViewer, type Viewer } from "@/lib/viewer";
 
 /**
@@ -25,6 +25,9 @@ export function AppShell(props: {
   const viewer = useViewer();
   const [open, setOpen] = useState(false);
   useCloseOnEscape(open, () => setOpen(false));
+  const mode = viewModeFor(props.active);
+  const staff = isStaff(viewer?.role);
+  const home = viewer ? (staff ? homeForView(mode) : homeFor(viewer.role)) : "/";
 
   return (
     <div className={`shell${open ? " drawer-open" : ""}`}>
@@ -35,10 +38,15 @@ export function AppShell(props: {
       <div className="shell-main">
         <header className="shell-top">
           <MenuToggle onClick={() => setOpen(true)} />
-          <Link href={viewer ? homeFor(viewer.role) : "/"} className="shell-top-brand">
+          <Link href={home} className="shell-top-brand">
             <Logo size={30} />
             <span className="brand">KAOS</span>
           </Link>
+          {staff && mode === "member" && (
+            <Link href="/coach" className="shell-top-back">
+              Back to coach
+            </Link>
+          )}
         </header>
         <main className={props.className ?? "page"}>{props.children}</main>
       </div>
@@ -84,7 +92,8 @@ function DrawerBody(props: {
   onClose: () => void;
 }) {
   const { viewer } = props;
-  const groups = viewer === undefined ? [] : navFor(viewer?.role);
+  const mode = viewModeFor(props.active);
+  const groups = viewer === undefined ? [] : navFor(viewer?.role, mode);
 
   const signOut = async () => {
     await supabase().auth.signOut();
@@ -105,6 +114,8 @@ function DrawerBody(props: {
           ×
         </button>
       </div>
+
+      {isStaff(viewer?.role) && <ViewSwitch mode={mode} />}
 
       <nav className="drawer-nav">
         {groups.map((g) => (
@@ -147,6 +158,28 @@ function DrawerBody(props: {
         ) : null}
       </div>
     </>
+  );
+}
+
+/** Staff only: jump between the coach tools and the member app. */
+function ViewSwitch(props: { mode: ViewMode }) {
+  const go = (to: ViewMode) => {
+    if (to !== props.mode) window.location.assign(homeForView(to));
+  };
+  return (
+    <div className="view-switch" role="group" aria-label="View">
+      {(["coach", "member"] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          className={m === props.mode ? "on" : ""}
+          aria-pressed={m === props.mode}
+          onClick={() => go(m)}
+        >
+          {m === "coach" ? "Coach view" : "Member view"}
+        </button>
+      ))}
+    </div>
   );
 }
 

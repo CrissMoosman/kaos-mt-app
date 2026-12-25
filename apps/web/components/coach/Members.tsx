@@ -217,6 +217,15 @@ export function Members(props: { db: SupabaseClient; role: Role }) {
         }}
       />
       {role === "admin" && <WaiverAdmin db={db} current={waiver} onPublished={refresh} />}
+      {role === "admin" && (
+        <TestMember
+          db={db}
+          onDone={async (text) => {
+            setNote(text);
+            await refresh();
+          }}
+        />
+      )}
     </section>
   );
 }
@@ -295,6 +304,82 @@ function AddMember(props: { db: SupabaseClient; onAdded: (note: string) => Promi
           Close
         </button>
       </div>
+    </form>
+  );
+}
+
+/** Admin only: a member account with a password, for trying the member app. */
+function TestMember(props: { db: SupabaseClient; onDone: (note: string) => Promise<void> }) {
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("Test Member");
+  const [password, setPassword] = useState("");
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const { data } = await props.db.auth.getSession();
+      const res = await fetch("/api/admin/test-member", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+        body: JSON.stringify({ email, name, password }),
+      });
+      const out = (await res.json().catch(() => ({}))) as { status?: string; email?: string; error?: string };
+      if (!res.ok) throw new Error(out.error ?? "Couldn’t make the test account.");
+      setPassword("");
+      await props.onDone(
+        out.status === "updated"
+          ? `New password set for the test account ${out.email}.`
+          : `Test account ${out.email} is ready. Sign in at /app as a member with that password.`,
+      );
+    } catch (err) {
+      setError(errorText(err));
+    }
+    setBusy(false);
+  };
+
+  return (
+    <form className="card" onSubmit={(e) => void submit(e)}>
+      <h3>Test member account</h3>
+      <p className="muted small">
+        Makes a member account you can sign in to right away with a password: no email is sent and no GymDesk sync is
+        needed. Use an address that isn’t a real member’s, such as a +test address of your own. Enter the same email again
+        to set a new password.
+      </p>
+      <div className="add-member-fields">
+        <label className="field">
+          <span>Email</span>
+          <input type="email" required autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Name</span>
+          <input maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Password (8+ characters)</span>
+          <input
+            type={show ? "text" : "password"}
+            required
+            minLength={8}
+            maxLength={72}
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
+        <span>Show password</span>
+      </label>
+      {error && <p className="error">{error}</p>}
+      <button className="btn" type="submit" disabled={busy || !email.trim() || password.length < 8}>
+        {busy ? "Saving…" : "Create or update test member"}
+      </button>
     </form>
   );
 }

@@ -37,7 +37,22 @@ export function roleLabel(role: Role | null | undefined): string {
   return role === "admin" ? "Admin" : role === "coach" ? "Coach" : "Member";
 }
 
-export function navFor(role: Role | null | undefined): NavGroup[] {
+/**
+ * Staff switch between the coach tools and the member app. Which one they're
+ * in follows the page: the member app lives under /app.
+ */
+export type ViewMode = "coach" | "member";
+
+export function viewModeFor(path: string): ViewMode {
+  return path === "/app" || path.startsWith("/app?") || path.startsWith("/app/") ? "member" : "coach";
+}
+
+/** Where the switch takes staff for each view. */
+export function homeForView(mode: ViewMode): "/coach" | "/app" {
+  return mode === "member" ? "/app" : "/coach";
+}
+
+export function navFor(role: Role | null | undefined, mode: ViewMode = "coach"): NavGroup[] {
   const member: NavGroup = {
     title: "Train",
     items: [
@@ -47,7 +62,8 @@ export function navFor(role: Role | null | undefined): NavGroup[] {
       { href: "/app?view=profile", label: "Profile & TV", icon: "profile" },
     ],
   };
-  if (!isStaff(role)) return [member];
+  // Members, and staff looking at the member app, get just the member pages.
+  if (!isStaff(role) || mode === "member") return [member];
 
   const gym: NavItem[] = [
     { href: "/coach#rooms", label: "Rooms & TVs", icon: "tv" },
@@ -71,7 +87,5 @@ export function navFor(role: Role | null | undefined): NavGroup[] {
       ],
     },
     { title: role === "admin" ? "Gym admin" : "Gym", items: gym },
-    // Staff can use the member app too: see what members see, and put it on a TV at home.
-    { title: "Member view", items: [{ href: "/app", label: "Home library", icon: "home" }, ...member.items.slice(1)] },
   ];
 }
