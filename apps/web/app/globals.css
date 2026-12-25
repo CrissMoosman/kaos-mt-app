@@ -1933,10 +1933,16 @@ li.dragging .ex-row {
 
 .solo-stage {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  align-items: stretch;
   margin-top: 6px;
+}
+
+.solo-play .solo-titlebar {
+  background: #000;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .solo-titlebar {
@@ -1987,13 +1993,6 @@ li.dragging .ex-row {
   margin-top: 0;
 }
 
-.solo-side {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-}
-
 .solo-caption {
   font-size: 11px;
   font-weight: 600;
@@ -2042,11 +2041,11 @@ li.dragging .ex-row {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  margin-top: 10px;
+  margin-left: auto;
 }
 
 .solo-total-left {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 700;
   color: #fff;
 }
@@ -2067,10 +2066,8 @@ li.dragging .ex-row {
 }
 
 .solo-clip {
-  flex: 1;
-  min-height: 0;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 16 / 9;
   overflow: hidden;
 }
 
@@ -2081,31 +2078,6 @@ li.dragging .ex-row {
   object-fit: cover;
   display: block;
   border-radius: 19px;
-}
-
-.solo-clip-none {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 14px;
-  color: rgba(255, 255, 255, 0.55);
-  font-size: 13px;
-  text-align: center;
-  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%);
-}
-
-.solo-clip-none svg {
-  width: 38px;
-  height: 38px;
-  padding: 9px;
-  border-radius: 50%;
-  fill: #fff;
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-  box-shadow: 0 0 24px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .solo-clip-tag {
@@ -2125,7 +2097,7 @@ li.dragging .ex-row {
 
 .solo-now {
   min-width: 0;
-  padding: 14px;
+  padding: 16px 16px 20px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2166,7 +2138,7 @@ li.dragging .ex-row {
 
 .solo-label {
   margin-top: 8px;
-  font-size: clamp(18px, 5.2vw, 26px);
+  font-size: clamp(22px, 6.4vw, 32px);
   font-weight: 800;
   line-height: 1.1;
   letter-spacing: -0.01em;
@@ -2186,11 +2158,9 @@ li.dragging .ex-row {
 
 .solo-ring {
   position: relative;
-  width: 100%;
-  max-width: 220px;
+  width: min(100%, 320px, 42dvh);
   aspect-ratio: 1;
-  margin-top: auto;
-  padding-top: 10px;
+  margin-top: 14px;
   container-type: inline-size;
 }
 
@@ -2227,7 +2197,7 @@ li.dragging .ex-row {
 
 .solo-play .solo-clock {
   position: absolute;
-  inset: 10px 0 0;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;

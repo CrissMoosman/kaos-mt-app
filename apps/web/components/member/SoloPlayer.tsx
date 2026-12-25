@@ -154,41 +154,21 @@ export function SoloPlayer(props: SoloPlayerProps) {
       </header>
 
       <div className="solo-stage">
-        <div className="solo-side">
-          <div className="glass solo-status">
-            <div className="solo-status-top">
-              <span className="solo-chip">{seg.blockIndex >= 0 ? seg.blockName : "Warm-up"}</span>
-              {seg.rounds > 1 && seg.kind === "work" && (
-                <span className="solo-mono" aria-label={`Round ${seg.round} of ${seg.rounds}`}>
-                  R{seg.round}/{seg.rounds}
-                </span>
-              )}
-            </div>
-            <div className="solo-status-total">
+        <div className="glass solo-status">
+          <div className="solo-status-top">
+            <span className="solo-chip">{seg.blockIndex >= 0 ? seg.blockName : "Warm-up"}</span>
+            {seg.rounds > 1 && seg.kind === "work" && (
+              <span className="solo-mono" aria-label={`Round ${seg.round} of ${seg.rounds}`}>
+                R{seg.round}/{seg.rounds}
+              </span>
+            )}
+            <span className="solo-status-total">
               <span className="solo-mono solo-total-left">{formatClock(pos.totalRemainingMs)}</span>
               <span className="solo-caption">left</span>
-            </div>
-            <div className="solo-progress" role="progressbar" aria-valuenow={Math.round(pos.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
-              <div style={{ width: `${Math.round(pos.progress * 1000) / 10}%` }} />
-            </div>
+            </span>
           </div>
-
-          <div className="glass solo-clip">
-            {clip ? (
-              isImageClip(clip.path) ? (
-                <img src={clip.url} alt={`How to do ${shown}`} />
-              ) : (
-                <video key={clip.url} src={clip.url} autoPlay loop muted playsInline aria-label={`How to do ${shown}`} />
-              )
-            ) : (
-              <div className="solo-clip-none">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M8 5.5v13l10.5-6.5z" />
-                </svg>
-                <span>{shown ?? ""}</span>
-              </div>
-            )}
-            {seg.kind !== "work" && shown && <div className="solo-clip-tag">Next · {shown}</div>}
+          <div className="solo-progress" role="progressbar" aria-valuenow={Math.round(pos.progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+            <div style={{ width: `${Math.round(pos.progress * 1000) / 10}%` }} />
           </div>
         </div>
 
@@ -224,6 +204,17 @@ export function SoloPlayer(props: SoloPlayerProps) {
             </div>
           </div>
         </div>
+
+        {clip && (
+          <div className="glass solo-clip">
+            {isImageClip(clip.path) ? (
+              <img src={clip.url} alt={`How to do ${shown}`} />
+            ) : (
+              <video key={clip.url} src={clip.url} autoPlay loop muted playsInline aria-label={`How to do ${shown}`} />
+            )}
+            {seg.kind !== "work" && shown && <div className="solo-clip-tag">Next · {shown}</div>}
+          </div>
+        )}
 
         <div className="glass solo-next">
           <div className="solo-next-text">
