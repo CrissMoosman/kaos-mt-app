@@ -48,7 +48,7 @@ describe("program schedule", () => {
   });
 
   it("needs a name and a start date", () => {
-    const draft = { id: null, name: " ", description: "", starts_on: "2026-12-28", weeks: 4, days: [], members: [] };
+    const draft = { id: null, name: " ", description: "", starts_on: "2026-12-28", weeks: 4, days: [], members: [], invites: [] };
     expect(checkDraft(draft)).toBe("Give the program a name.");
     expect(checkDraft({ ...draft, name: "Fight camp", starts_on: "" })).toBe("Pick a start date.");
     expect(checkDraft({ ...draft, name: "Fight camp" })).toBeNull();

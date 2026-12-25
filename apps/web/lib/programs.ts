@@ -27,6 +27,8 @@ export type Program = {
   days: ProgramDay[];
   /** User ids of the members following it. */
   members: string[];
+  /** Emails of members put on it before they signed in; they join it on first sign-in. */
+  invites: string[];
 };
 
 /** What the editor saves; id is null for a new program. */
@@ -38,6 +40,7 @@ export type ProgramDraft = {
   weeks: number;
   days: ProgramDay[];
   members: string[];
+  invites: string[];
 };
 
 // ---------------------------------------------------------------------------
@@ -140,20 +143,22 @@ export function checkDraft(d: ProgramDraft): string | null {
 // Database
 // ---------------------------------------------------------------------------
 
-type ProgramRow = Omit<Program, "days" | "members"> & {
+type ProgramRow = Omit<Program, "days" | "members" | "invites"> & {
   training_program_days: ProgramDay[] | null;
   training_program_members: { user_id: string }[] | null;
+  training_program_invites: { email: string }[] | null;
 };
 
 const COLUMNS =
-  "id, name, description, starts_on, ends_on, weeks, updated_at, training_program_days(day, workout_id, note), training_program_members(user_id)";
+  "id, name, description, starts_on, ends_on, weeks, updated_at, training_program_days(day, workout_id, note), training_program_members(user_id), training_program_invites(email)";
 
 function fromRow(r: ProgramRow): Program {
-  const { training_program_days, training_program_members, ...rest } = r;
+  const { training_program_days, training_program_members, training_program_invites, ...rest } = r;
   return {
     ...rest,
     days: plannedDays(training_program_days ?? []),
     members: (training_program_members ?? []).map((m) => m.user_id),
+    invites: (training_program_invites ?? []).map((m) => m.email),
   };
 }
 
@@ -182,6 +187,7 @@ export async function saveProgram(db: SupabaseClient, d: ProgramDraft): Promise<
     p_weeks: d.weeks,
     p_days: plannedDays(d.days).map((x) => ({ day: x.day, workout_id: x.workout_id, note: x.note.trim() })),
     p_members: d.members,
+    p_invites: d.invites,
   });
   if (error) throw error;
   return data as string;

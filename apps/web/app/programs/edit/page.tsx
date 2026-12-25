@@ -28,14 +28,37 @@ import {
 } from "@/lib/programs";
 
 type WorkoutOption = { id: string; name: string; audience: "class" | "home"; current_version: number | null };
-type MemberOption = { id: string; name: string; email: string; paused: boolean };
+/**
+ * Someone who can follow a program. `id` is a user id for members who have
+ * signed in; for those who haven't it is "email:<address>", and the program
+ * waits for them by email.
+ */
+type MemberOption = { id: string; name: string; email: string; paused: boolean; waiting: boolean };
 
-/** Members who can follow a program: those who have signed in to the app and are still with the gym. */
+const EMAIL_KEY = "email:";
+
+/**
+ * Members who can follow a program: those who have signed in and are still
+ * with the gym, plus people with access on the roster who haven't signed in yet.
+ */
 function memberOptions(rows: MemberListRow[]): MemberOption[] {
-  return rows
-    .filter((r) => r.user_id && (r.status === "active" || r.status === "paused"))
-    .map((r) => ({ id: r.user_id!, name: r.full_name?.trim() || r.email || "Member", email: r.email ?? "", paused: r.status === "paused" }))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  const out: MemberOption[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const name = r.full_name?.trim() || r.email || "Member";
+    if (r.user_id && (r.status === "active" || r.status === "paused")) {
+      out.push({ id: r.user_id, name, email: r.email ?? "", paused: r.status === "paused", waiting: false });
+      if (r.email) seen.add(r.email.toLowerCase());
+    }
+  }
+  for (const r of rows) {
+    const email = r.email?.toLowerCase();
+    if (!r.user_id && r.gymdesk_active && email && !seen.has(email)) {
+      seen.add(email);
+      out.push({ id: EMAIL_KEY + email, name: r.full_name?.trim() || email, email, paused: false, waiting: true });
+    }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
 export default function EditProgramPage() {
@@ -105,10 +128,11 @@ function ProgramEditor({ db }: { db: SupabaseClient }) {
             weeks: existing.weeks,
             days: existing.days,
             members: existing.members,
+            invites: existing.invites,
           });
           setDirty(true);
         } else {
-          setDraft({ id: null, name: "", description: "", starts_on: nextStart(t), weeks: PROGRAM_WEEKS, days: [], members: [] });
+          setDraft({ id: null, name: "", description: "", starts_on: nextStart(t), weeks: PROGRAM_WEEKS, days: [], members: [], invites: [] });
         }
       } catch (e) {
         setError(errorText(e));
@@ -144,9 +168,12 @@ function ProgramEditor({ db }: { db: SupabaseClient }) {
   const homeWorkouts = workouts.filter((w) => w.audience === "home");
   const total = draft.days.filter((d) => d.workout_id).length;
   const problem = checkDraft(draft);
-  const chosen = new Set(draft.members);
-  const toggleMember = (id: string, on: boolean) =>
-    update({ members: on ? [...draft.members.filter((x) => x !== id), id] : draft.members.filter((x) => x !== id) });
+  const chosen = new Set([...draft.members, ...draft.invites.map((e) => EMAIL_KEY + e)]);
+  const toggleMember = (id: string, on: boolean) => {
+    const toggle = (list: string[], v: string) => (on ? [...list.filter((x) => x !== v), v] : list.filter((x) => x !== v));
+    if (id.startsWith(EMAIL_KEY)) update({ invites: toggle(draft.invites, id.slice(EMAIL_KEY.length)) });
+    else update({ members: toggle(draft.members, id) });
+  };
   const q = memberSearch.trim().toLowerCase();
   const memberMatches = members.filter((m) => !q || m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q));
   // Followers who aren't in the list any more (left the gym) are dropped on save by the database.
@@ -219,13 +246,16 @@ function ProgramEditor({ db }: { db: SupabaseClient }) {
       <div className="card program-members">
         <div className="program-week-head">
           <h2>Members following this program</h2>
-          <span className="muted small">{draft.members.filter((id) => members.some((m) => m.id === id)).length} chosen</span>
+          <span className="muted small">{members.filter((m) => chosen.has(m.id)).length} chosen</span>
         </div>
         <p className="muted small">
-          They’ll see it under My program in the app and can play every workout in it, class workouts included.
+          They’ll see it under My program in the app and can play every workout in it, class workouts included. Members
+          who haven’t signed in yet get it as soon as they do.
         </p>
         {members.length === 0 ? (
-          <p className="muted small">No members have signed in to the app yet. They show up here once they have.</p>
+          <p className="muted small">
+            No members yet. Sync from GymDesk or add members by hand on the <Link href="/coach#members">Members</Link> page.
+          </p>
         ) : (
           <>
             {members.length > 8 && (
@@ -247,6 +277,7 @@ function ProgramEditor({ db }: { db: SupabaseClient }) {
                       <strong>{m.name}</strong>
                       {m.email && m.email !== m.name && <span className="muted small"> · {m.email}</span>}
                       {m.paused && <span className="muted small"> · paused</span>}
+                      {m.waiting && <span className="muted small"> · not signed in yet</span>}
                     </span>
                   </label>
                 </li>

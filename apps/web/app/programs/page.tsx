@@ -110,7 +110,12 @@ function ProgramList({ db }: { db: SupabaseClient }) {
                     </div>
                     <div>
                       <dt>Members</dt>
-                      <dd>{p.members.length === 0 ? "None yet" : p.members.length}</dd>
+                      <dd>
+                        {p.members.length + p.invites.length === 0
+                          ? "None yet"
+                          : p.members.length + p.invites.length}
+                        {p.invites.length > 0 && <span className="muted small"> ({p.invites.length} not signed in yet)</span>}
+                      </dd>
                     </div>
                   </dl>
                   {p.description && <p className="muted small program-desc">{p.description}</p>}

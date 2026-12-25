@@ -1392,4 +1392,58 @@ describe("members following programs", () => {
 
     await coach.db.from("training_programs").delete().in("id", [assigned.data, unassigned.data]);
   });
+
+  it("puts members on a program before they sign in, by email, and hands it over when they do", async () => {
+    const lateEmail = `latecomer-${run}@example.test`;
+    expect((await coach.db.rpc("add_manual_member", { p_org: gymId, p_email: lateEmail, p_name: "Late Comer" })).error).toBeNull();
+    const today = (await coach.db.rpc("gym_today", { p_org: gymId })).data as string;
+    const save = (id: string | null, invites: string[] | null) =>
+      coach.db.rpc("save_training_program", {
+        p_org: gymId, p_id: id, p_name: "Early bird camp", p_description: "", p_starts_on: today, p_weeks: 4, p_days: [],
+        p_members: null, p_invites: invites,
+      });
+    const invites = async (id: string) =>
+      ((await service.from("training_program_invites").select("email").eq("program_id", id)).data ?? []).map((r) => r.email).sort();
+    const followers = async (id: string) =>
+      ((await service.from("training_program_members").select("user_id").eq("program_id", id)).data ?? []).map((r) => r.user_id).sort();
+
+    // Only roster emails are kept, matched without regard to case.
+    const prog = await save(null, [`  ${lateEmail.toUpperCase()} `, `nobody-${run}@example.test`]);
+    expect(prog.error).toBeNull();
+    const id = prog.data as string;
+    let late: { db: SupabaseClient; id: string } | undefined;
+    try {
+      expect(await invites(id)).toEqual([lateEmail]);
+      // Members can't see or add invites.
+      expect((await follower.db.from("training_program_invites").select("email")).data).toEqual([]);
+      expect((await follower.db.from("training_program_invites").insert({ program_id: id, organization_id: gymId, email: lateEmail })).error).not.toBeNull();
+
+      // Someone who has already signed in goes straight onto the program.
+      expect((await save(id, [lateEmail, `follower-${run}@example.test`])).error).toBeNull();
+      expect(await invites(id)).toEqual([lateEmail]);
+      expect(await followers(id)).toEqual([follower.id]);
+
+      // Saving without p_invites leaves them alone.
+      expect((await save(id, null)).error).toBeNull();
+      expect(await invites(id)).toEqual([lateEmail]);
+
+      // First sign-in: the program is theirs.
+      late = await person("latecomer");
+      expect((await late.db.rpc("member_app_status", { p_org: gymId })).data.access).toBe("member");
+      expect(await invites(id)).toEqual([]);
+      expect(await followers(id)).toEqual([follower.id, late.id].sort());
+      expect((await late.db.from("training_program_members").select("program_id")).data).toEqual([{ program_id: id }]);
+
+      // An empty list clears waiting invites.
+      expect((await coach.db.rpc("add_manual_member", { p_org: gymId, p_email: `waiting-${run}@example.test` })).error).toBeNull();
+      expect((await save(id, [`waiting-${run}@example.test`])).error).toBeNull();
+      expect(await invites(id)).toEqual([`waiting-${run}@example.test`]);
+      expect((await save(id, [])).error).toBeNull();
+      expect(await invites(id)).toEqual([]);
+    } finally {
+      await coach.db.from("training_programs").delete().eq("id", id);
+      if (late) await service.auth.admin.deleteUser(late.id).catch(() => undefined);
+      await service.from("gymdesk_roster").delete().eq("organization_id", gymId).eq("source", "manual");
+    }
+  });
 });
