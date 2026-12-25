@@ -20,6 +20,7 @@ import { useWakeLock } from "@/lib/live";
 import { PREP_SEC } from "@/components/tv/TvPlayer";
 import { usePlayerLoop } from "@/components/tv/usePlayerLoop";
 import { Meaning } from "@/components/tv/views";
+import { Logo } from "@/components/brand/Logo";
 
 /** "End" must be tapped twice within this window. */
 const END_CONFIRM_MS = 3000;
@@ -142,6 +143,16 @@ export function SoloPlayer(props: SoloPlayerProps) {
 
   return (
     <main className={`solo solo-play phase-${seg.kind}${paused ? " is-paused" : ""}`}>
+      <header className="glass solo-titlebar">
+        <span className="solo-brand">
+          <Logo size={30} className="solo-logo" />
+          <span className="solo-brand-name">KAOS</span>
+        </span>
+        <span className="solo-title" title={workout.name}>
+          {workout.name}
+        </span>
+      </header>
+
       <div className="solo-stage">
         <div className="solo-side">
           <div className="glass solo-status">

@@ -1939,6 +1939,46 @@ li.dragging .ex-row {
   margin-top: 6px;
 }
 
+.solo-titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 14px 8px 10px;
+  border-radius: 16px;
+}
+
+.solo-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.solo-logo {
+  display: block;
+  border-radius: 8px;
+}
+
+.solo-brand-name {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  color: var(--accent);
+  transition: color 0.6s ease;
+}
+
+.solo-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: right;
+  color: rgba(255, 255, 255, 0.9);
+}
+
 /* On a tall phone the panels sit in the middle, not stuck to the top. */
 .solo-play .solo-stage {
   margin-block: auto;
