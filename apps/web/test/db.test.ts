@@ -684,12 +684,18 @@ describe("members: GymDesk roster, waiver and access", () => {
     waiver1 = w.data.id;
     expect(await appStatus(joiner.db)).toMatchObject({ waiver: { id: waiver1, version: 1 }, waiverAccepted: false });
 
-    const tooShort = await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver1, p_typed_name: " J ", p_device: "test" });
+    const tooShort = await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver1, p_typed_name: " J ", p_device: "test", p_age_confirmed: true });
     expect(tooShort.error?.message).toMatch(/full name/);
-    const first = await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver1, p_typed_name: "Jo Iner", p_device: "test" });
+    // The 18+ confirmation is required, and recorded.
+    for (const age of [undefined, false]) {
+      const minor = await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver1, p_typed_name: "Jo Iner", p_device: "test", p_age_confirmed: age });
+      expect(minor.error?.message).toMatch(/at least 18/);
+    }
+    const first = await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver1, p_typed_name: "Jo Iner", p_device: "test", p_age_confirmed: true });
     expect(first.error).toBeNull();
-    const again = await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver1, p_typed_name: "Jo Iner", p_device: "test" });
+    const again = await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver1, p_typed_name: "Jo Iner", p_device: "test", p_age_confirmed: true });
     expect(again.data.id).toBe(first.data.id);
+    expect(first.data.age_confirmed).toBe(true);
     const count = await service.from("waiver_acceptances").select("id", { count: "exact", head: true }).eq("user_id", joiner.id);
     expect(count.count).toBe(1);
 
@@ -704,9 +710,9 @@ describe("members: GymDesk roster, waiver and access", () => {
     waiver2 = w.data.id;
     expect(w.data.version).toBe(2);
     expect((await library(joiner.db)).error).not.toBeNull();
-    const old = await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver1, p_typed_name: "Jo Iner", p_device: "test" });
+    const old = await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver1, p_typed_name: "Jo Iner", p_device: "test", p_age_confirmed: true });
     expect(old.error?.message).toMatch(/newer waiver/);
-    expect((await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver2, p_typed_name: "Jo Iner", p_device: "test" })).error).toBeNull();
+    expect((await joiner.db.rpc("accept_waiver", { p_waiver_id: waiver2, p_typed_name: "Jo Iner", p_device: "test", p_age_confirmed: true })).error).toBeNull();
     expect((await library(joiner.db)).error).toBeNull();
   });
 
@@ -719,7 +725,7 @@ describe("members: GymDesk roster, waiver and access", () => {
 
   it("keeps an acceptance when the account is deleted", async () => {
     expect((await appStatus(leaver.db)).access).toBe("member");
-    const a = await leaver.db.rpc("accept_waiver", { p_waiver_id: waiver2, p_typed_name: "Lee Ver", p_device: "test" });
+    const a = await leaver.db.rpc("accept_waiver", { p_waiver_id: waiver2, p_typed_name: "Lee Ver", p_device: "test", p_age_confirmed: true });
     expect(a.error).toBeNull();
     expect((await service.auth.admin.deleteUser(leaver.id)).error).toBeNull();
     const kept = await service.from("waiver_acceptances").select("user_id, email, typed_name").eq("id", a.data.id).single();
@@ -727,7 +733,7 @@ describe("members: GymDesk roster, waiver and access", () => {
   });
 
   it("lets a member read only their own records (acceptance test 14)", async () => {
-    await member.db.rpc("accept_waiver", { p_waiver_id: waiver2, p_typed_name: "Mem Ber", p_device: "test" });
+    await member.db.rpc("accept_waiver", { p_waiver_id: waiver2, p_typed_name: "Mem Ber", p_device: "test", p_age_confirmed: true });
     const seen = await joiner.db.from("waiver_acceptances").select("user_id").eq("organization_id", gymId);
     expect(new Set(seen.data!.map((r) => r.user_id))).toEqual(new Set([joiner.id]));
     expect((await admin.db.from("waiver_acceptances").select("id").eq("organization_id", gymId)).data!.length).toBeGreaterThanOrEqual(3);
@@ -961,7 +967,7 @@ describe("member training: clips, history and leaving", () => {
     });
     const s = await trainee.db.rpc("member_app_status", { p_org: gymId });
     waiverId = s.data.waiver.id;
-    const a = await trainee.db.rpc("accept_waiver", { p_waiver_id: waiverId, p_typed_name: "Tra Inee", p_device: "test" });
+    const a = await trainee.db.rpc("accept_waiver", { p_waiver_id: waiverId, p_typed_name: "Tra Inee", p_device: "test", p_age_confirmed: true });
     if (a.error) throw a.error;
     const lib = await trainee.db.rpc("home_library", { p_org: gymId });
     homeVersionId = (lib.data as { id: string }[])[0]!.id;
@@ -1081,7 +1087,7 @@ describe("members' own TVs: sign in with a code", () => {
     });
     const s = await viewer.db.rpc("member_app_status", { p_org: gymId });
     await unsigned.db.rpc("member_app_status", { p_org: gymId });
-    const a = await viewer.db.rpc("accept_waiver", { p_waiver_id: s.data.waiver.id, p_typed_name: "Vi Ewer", p_device: "test" });
+    const a = await viewer.db.rpc("accept_waiver", { p_waiver_id: s.data.waiver.id, p_typed_name: "Vi Ewer", p_device: "test", p_age_confirmed: true });
     if (a.error) throw a.error;
   });
   afterAll(async () => {
@@ -1177,7 +1183,7 @@ describe("home library: categories and featured workouts", () => {
     // The member signs whichever waiver is current, so the library is open to them.
     await service.from("organization_members").update({ status: "active" }).eq("organization_id", gymId).eq("user_id", member.id);
     const w = await service.from("waivers").select("id").eq("organization_id", gymId).order("version", { ascending: false }).limit(1).single();
-    if (w.data) await member.db.rpc("accept_waiver", { p_waiver_id: w.data.id, p_typed_name: "Mem Ber", p_device: "test" });
+    if (w.data) await member.db.rpc("accept_waiver", { p_waiver_id: w.data.id, p_typed_name: "Mem Ber", p_device: "test", p_age_confirmed: true });
 
     const g = await service.from("organizations").insert({ name: `Other gym ${run}`, slug: `other-${run}` }).select("id").single();
     otherGym = g.data!.id;
@@ -1364,7 +1370,7 @@ describe("members following programs", () => {
       p_full: false,
     });
     const s = await follower.db.rpc("member_app_status", { p_org: gymId });
-    const a = await follower.db.rpc("accept_waiver", { p_waiver_id: s.data.waiver.id, p_typed_name: "Fol Lower", p_device: "test" });
+    const a = await follower.db.rpc("accept_waiver", { p_waiver_id: s.data.waiver.id, p_typed_name: "Fol Lower", p_device: "test", p_age_confirmed: true });
     if (a.error) throw a.error;
   });
   afterAll(async () => {

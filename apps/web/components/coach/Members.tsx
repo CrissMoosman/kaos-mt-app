@@ -486,17 +486,24 @@ function WaiverAdmin(props: { db: SupabaseClient; current: WaiverRow | null; onP
   const exportCsv = async () => {
     const { data, error } = await db
       .from("waiver_acceptances")
-      .select("waiver_version, typed_name, email, accepted_at, device")
+      .select("waiver_version, typed_name, email, accepted_at, age_confirmed, device")
       .eq("organization_id", GYM_ID)
       .order("accepted_at");
     if (error) {
       setError(errorText(error));
       return;
     }
-    const rows = (data ?? []) as { waiver_version: number; typed_name: string; email: string | null; accepted_at: string; device: string | null }[];
+    const rows = (data ?? []) as {
+      waiver_version: number;
+      typed_name: string;
+      email: string | null;
+      accepted_at: string;
+      age_confirmed: boolean;
+      device: string | null;
+    }[];
     const csv = toCsv([
-      ["Waiver version", "Typed name", "Email", "Accepted at (UTC)", "Device"],
-      ...rows.map((r) => [r.waiver_version, r.typed_name, r.email, r.accepted_at, r.device]),
+      ["Waiver version", "Typed name", "Email", "Accepted at (UTC)", "Confirmed 18+", "Device"],
+      ...rows.map((r) => [r.waiver_version, r.typed_name, r.email, r.accepted_at, r.age_confirmed ? "yes" : "no", r.device]),
     ]);
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     const a = document.createElement("a");

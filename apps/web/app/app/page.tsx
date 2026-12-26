@@ -273,6 +273,7 @@ function WaiverScreen(props: {
   const [waiver, setWaiver] = useState<WaiverRow | null>(null);
   const [reachedEnd, setReachedEnd] = useState(false);
   const [agreed, setAgreed] = useState(false);
+  const [adult, setAdult] = useState(false);
   const [name, setName] = useState(props.defaultName);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -299,13 +300,18 @@ function WaiverScreen(props: {
     if (waiver) requestAnimationFrame(onScroll);
   }, [waiver, onScroll]);
 
-  const ready = reachedEnd && agreed && name.trim().length >= 2 && !busy;
+  const ready = reachedEnd && adult && agreed && name.trim().length >= 2 && !busy;
   const accept = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready) return;
     setBusy(true);
     setError(null);
-    const { error } = await db.rpc("accept_waiver", { p_waiver_id: waiverId, p_typed_name: name.trim(), p_device: deviceLabel() });
+    const { error } = await db.rpc("accept_waiver", {
+      p_waiver_id: waiverId,
+      p_typed_name: name.trim(),
+      p_device: deviceLabel(),
+      p_age_confirmed: adult,
+    });
     if (error) {
       setError(errorText(error));
       setBusy(false);
@@ -327,8 +333,15 @@ function WaiverScreen(props: {
       {!reachedEnd && waiver && <p className="muted small">Scroll to the end to continue.</p>}
       <form onSubmit={accept}>
         <label className="check">
+          <input type="checkbox" checked={adult} disabled={!reachedEnd} onChange={(e) => setAdult(e.target.checked)} />
+          <span>I confirm that I am at least 18 years of age</span>
+        </label>
+        <label className="check">
           <input type="checkbox" checked={agreed} disabled={!reachedEnd} onChange={(e) => setAgreed(e.target.checked)} />
-          <span>I have read and agree to this waiver</span>
+          <span>
+            I have read, understand, and voluntarily agree to this waiver. I understand that physical training involves
+            inherent risks and accept responsibility for my participation.
+          </span>
         </label>
         <label className="field">
           <span>Type your full name to sign</span>
