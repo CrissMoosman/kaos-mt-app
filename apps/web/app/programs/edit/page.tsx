@@ -27,7 +27,13 @@ import {
   type ProgramDraft,
 } from "@/lib/programs";
 
-type WorkoutOption = { id: string; name: string; audience: "class" | "home"; current_version: number | null };
+type WorkoutOption = {
+  id: string;
+  name: string;
+  audience: "class" | "home";
+  current_version: number | null;
+  unpublished_changes: boolean;
+};
 /**
  * Someone who can follow a program. `id` is a user id for members who have
  * signed in; for those who haven't it is "email:<address>", and the program
@@ -101,7 +107,7 @@ function ProgramEditor({ db }: { db: SupabaseClient }) {
           gymToday(db),
           db
             .from("workouts")
-            .select("id, name, audience, current_version")
+            .select("id, name, audience, current_version, unpublished_changes")
             .eq("organization_id", GYM_ID)
             .is("archived_at", null)
             .order("name"),
@@ -167,6 +173,9 @@ function ProgramEditor({ db }: { db: SupabaseClient }) {
   const classWorkouts = workouts.filter((w) => w.audience === "class");
   const homeWorkouts = workouts.filter((w) => w.audience === "home");
   const total = draft.days.filter((d) => d.workout_id).length;
+  // Planned workouts whose saved edits members won't get until they're published.
+  const plannedIds = new Set(draft.days.map((d) => d.workout_id).filter(Boolean));
+  const unpublished = workouts.filter((w) => w.unpublished_changes && plannedIds.has(w.id));
   const problem = checkDraft(draft);
   const chosen = new Set([...draft.members, ...draft.invites.map((e) => EMAIL_KEY + e)]);
   const toggleMember = (id: string, on: boolean) => {
@@ -195,7 +204,7 @@ function ProgramEditor({ db }: { db: SupabaseClient }) {
   const option = (w: WorkoutOption) => (
     <option key={w.id} value={w.id}>
       {w.name}
-      {w.current_version ? "" : " (draft)"}
+      {w.current_version ? (w.unpublished_changes ? " (unpublished changes)" : "") : " (draft)"}
     </option>
   );
 
@@ -362,6 +371,25 @@ function ProgramEditor({ db }: { db: SupabaseClient }) {
           );
         })}
       </div>
+
+      {unpublished.length > 0 && (
+        <div className="card program-unpublished">
+          <p>
+            <span className="pill warn">unpublished changes</span> Members still get the last published version of{" "}
+            {unpublished.length === 1 ? "this workout" : "these workouts"}. Open {unpublished.length === 1 ? "it" : "each one"} and
+            click Publish new version:
+          </p>
+          <ul>
+            {unpublished.map((w) => (
+              <li key={w.id}>
+                <Link href={`/builder?workout=${w.id}`} target="_blank" rel="noopener">
+                  {w.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {error && <p className="error">{error}</p>}
       <div className="program-savebar">

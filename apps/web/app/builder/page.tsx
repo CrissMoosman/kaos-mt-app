@@ -47,6 +47,7 @@ import { DragHandle, SortableList } from "@/components/builder/Sortable";
 import { Sheet, useIsPhone } from "@/components/builder/Sheet";
 import { MenuButton } from "@/components/nav/AppShell";
 import { Logo } from "@/components/brand/Logo";
+import { UnpublishedPill } from "@/components/coach/UnpublishedPill";
 
 type Load = "loading" | "signed-out" | "ready";
 type Msg = { ok: boolean; text: string } | null;
@@ -68,6 +69,8 @@ export default function BuilderPage() {
   const [load, setLoad] = useState<Load>("loading");
   const [workoutId, setWorkoutId] = useState<string | null>(null);
   const [version, setVersion] = useState<number | null>(null);
+  /** The saved draft differs from the published version members get. */
+  const [unpublished, setUnpublished] = useState(false);
   const [workout, setWorkout] = useState<Workout>(EMPTY);
   /** The gym's abbreviations, so a saved workout carries the meanings its names use. */
   const [gymTerms, setGymTerms] = useState<GlossaryEntry[]>([]);
@@ -122,7 +125,7 @@ export default function BuilderPage() {
         const params = new URLSearchParams(window.location.search);
         const openId = params.get("workout") ?? params.get("duplicate");
         if (openId) {
-          const { data: row, error } = await db.from("workouts").select("*").eq("id", openId).single();
+          const { data: row, error } = await db.from("workouts").select("*, unpublished_changes").eq("id", openId).single();
           if (error) throw error;
           const w = row as WorkoutRow;
           setAudience(w.audience);
@@ -133,6 +136,7 @@ export default function BuilderPage() {
           } else {
             setWorkoutId(w.id);
             setVersion(w.current_version);
+            setUnpublished(w.unpublished_changes ?? false);
             setWorkout(w.draft);
             void loadHistory(w.id);
           }
@@ -297,12 +301,21 @@ export default function BuilderPage() {
         const r = await saveAndPublish(supabase(), w, workoutId, audience, categoryId);
         setWorkoutId(r.workoutId);
         setVersion(r.version.version);
+        setUnpublished(false);
         void loadHistory(r.workoutId);
         setMsg({ ok: true, text: `Published version ${r.version.version}. It’s ready to show on a TV from the coach page.` });
       } else {
         const id = await saveDraft(supabase(), w, audience, workoutId, categoryId);
         setWorkoutId(id);
-        setMsg({ ok: true, text: "Draft saved." });
+        const flag = await supabase().from("workouts").select("unpublished_changes").eq("id", id).single();
+        const pending = Boolean(version && flag.data?.unpublished_changes);
+        setUnpublished(pending);
+        setMsg({
+          ok: true,
+          text: pending
+            ? "Draft saved. Members still get the published version until you click Publish new version."
+            : "Draft saved.",
+        });
       }
       setWorkout(w);
       setDirty(false);
@@ -490,6 +503,7 @@ export default function BuilderPage() {
         {version ? `Version ${version}` : "Not published"}
         {dirty ? " · unsaved" : ""}
       </span>
+      {version && unpublished && !dirty && <UnpublishedPill />}
     </>
   );
 

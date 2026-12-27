@@ -29,6 +29,7 @@ import { TV_SILENT_AFTER_MS } from "@/lib/live";
 import { Members } from "@/components/coach/Members";
 import { ExerciseClips } from "@/components/coach/ExerciseClips";
 import { LibraryPlanner } from "@/components/coach/LibraryPlanner";
+import { UnpublishedPill } from "@/components/coach/UnpublishedPill";
 import { AbbreviationsSection } from "@/components/coach/Abbreviations";
 import { AppShell } from "@/components/nav/AppShell";
 
@@ -64,7 +65,7 @@ export default function CoachPage() {
     const [r, d, w, s] = await Promise.all([
       db.from("rooms").select("*").eq("organization_id", GYM_ID).order("created_at"),
       db.from("displays").select("*").eq("organization_id", GYM_ID).order("paired_at"),
-      db.from("workouts").select("*").eq("organization_id", GYM_ID).is("archived_at", null).order("updated_at", { ascending: false }),
+      db.from("workouts").select("*, unpublished_changes").eq("organization_id", GYM_ID).is("archived_at", null).order("updated_at", { ascending: false }),
       db.from("sessions").select("*").eq("organization_id", GYM_ID).neq("status", "ended"),
     ]);
     const err = r.error ?? d.error ?? w.error ?? s.error;
@@ -374,6 +375,12 @@ export default function CoachPage() {
                     {w.audience === "home" ? "Home · " : ""}
                     {w.current_version ? `Version ${w.current_version}` : "Draft"} · updated{" "}
                     {new Date(w.updated_at).toLocaleDateString()}
+                    {w.unpublished_changes && (
+                      <>
+                        {" "}
+                        <UnpublishedPill />
+                      </>
+                    )}
                   </div>
                 </td>
                 <td className="actions-cell">

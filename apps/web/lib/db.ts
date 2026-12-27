@@ -23,6 +23,8 @@ export type WorkoutRow = {
   pinned: boolean;
   /** Home library category; see lib/library.ts. */
   category_id: string | null;
+  /** True when the saved draft differs from the published version members get. Only loaded where selected. */
+  unpublished_changes?: boolean;
 };
 
 export type VersionRow = {

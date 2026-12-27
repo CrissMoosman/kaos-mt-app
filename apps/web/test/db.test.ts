@@ -1483,6 +1483,41 @@ describe("members following programs", () => {
     await coach.db.from("training_programs").delete().in("id", [assigned.data, unassigned.data]);
   });
 
+  it("flags workouts whose saved draft hasn't been published", async () => {
+    const flag = async (id: string) =>
+      ((await coach.db.from("workouts").select("unpublished_changes").eq("id", id).single()).data as { unpublished_changes: boolean })
+        .unpublished_changes;
+    const w = await coach.db
+      .from("workouts")
+      .insert({ organization_id: gymId, name: `Draft check ${run}`, draft: workout, created_by: coach.id })
+      .select("id")
+      .single();
+    const id = w.data!.id as string;
+    // Never published: nothing for members to be behind on.
+    expect(await flag(id)).toBe(false);
+
+    const s = summarize(workout);
+    const totals = { totalMs: s.totalMs, workMs: s.workMs, restMs: s.restMs, workIntervals: s.workIntervals, equipment: s.equipment };
+    expect((await coach.db.rpc("publish_workout", { p_workout_id: id, p_data: { ...workout, id }, p_totals: totals })).error).toBeNull();
+    expect(await flag(id)).toBe(false);
+
+    // Saving a draft that matches (the builder adds the id) still isn't a change.
+    await coach.db.from("workouts").update({ draft: { ...workout, id } }).eq("id", id);
+    expect(await flag(id)).toBe(false);
+
+    // Renaming in a saved draft is.
+    await coach.db.from("workouts").update({ name: "Renamed", draft: { ...workout, id, name: "Renamed" } }).eq("id", id);
+    expect(await flag(id)).toBe(true);
+
+    // Publishing again clears it.
+    expect(
+      (await coach.db.rpc("publish_workout", { p_workout_id: id, p_data: { ...workout, id, name: "Renamed" }, p_totals: totals })).error,
+    ).toBeNull();
+    expect(await flag(id)).toBe(false);
+
+    await service.from("workouts").update({ archived_at: new Date().toISOString() }).eq("id", id);
+  });
+
   it("puts members on a program before they sign in, by email, and hands it over when they do", async () => {
     const lateEmail = `latecomer-${run}@example.test`;
     expect((await coach.db.rpc("add_manual_member", { p_org: gymId, p_email: lateEmail, p_name: "Late Comer" })).error).toBeNull();

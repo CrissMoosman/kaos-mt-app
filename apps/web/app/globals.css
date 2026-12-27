@@ -1411,6 +1411,17 @@ li.dragging .ex-row {
 }
 
 .pill.warn {
+  /* Undo the TV's .warn banner (absolute, centred, large), which this class also matches. */
+  position: static;
+  left: auto;
+  top: auto;
+  transform: none;
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: inherit;
+  white-space: nowrap;
   background: rgba(246, 192, 143, 0.14);
   color: #f6c08f;
 }
@@ -3532,4 +3543,16 @@ section[id] {
   padding: 6px 10px;
   border: 1px solid #333;
   border-radius: 999px;
+}
+
+/* Program editor: planned workouts with saved but unpublished edits */
+.program-unpublished {
+  margin: 16px 0 0;
+}
+.program-unpublished p {
+  margin: 0 0 6px;
+}
+.program-unpublished ul {
+  margin: 0;
+  padding-left: 20px;
 }

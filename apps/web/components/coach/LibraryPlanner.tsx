@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { errorText, type WorkoutRow } from "@/lib/db";
+import { UnpublishedPill } from "@/components/coach/UnpublishedPill";
 import {
   addCategory,
   addDays,
@@ -190,6 +191,12 @@ export function LibraryPlanner(props: { db: SupabaseClient; workouts: WorkoutRow
                     <td>
                       <strong>{w.name}</strong>
                       {!w.current_version && <span className="muted small"> · draft</span>}
+                      {w.unpublished_changes && (
+                        <>
+                          {" "}
+                          <UnpublishedPill />
+                        </>
+                      )}
                     </td>
                     <td className="actions-cell">
                       <select
