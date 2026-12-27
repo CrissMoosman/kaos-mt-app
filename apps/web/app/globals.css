@@ -3556,3 +3556,20 @@ section[id] {
   margin: 0;
   padding-left: 20px;
 }
+
+/* Builder: why Publish is disabled */
+.publish-blocker {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(246, 192, 143, 0.1);
+  color: #f6c08f;
+  font-size: 14px;
+}
+.publish-blocker strong {
+  color: #f6c08f;
+}
+.publish-blocker .link-btn {
+  color: #f6c08f;
+  text-decoration: underline;
+}

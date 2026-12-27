@@ -507,6 +507,24 @@ export default function BuilderPage() {
     </>
   );
 
+  // Why Publish is greyed out, shown beside it rather than only on hover.
+  // Not on a blank new workout, where "add a block" would only nag.
+  const firstError = errors[0];
+  const publishBlocker = firstError && (workout.blocks.length > 0 || version) && (
+    <p className="publish-blocker" role="status">
+      <strong>Can’t publish yet:</strong> {firstError.message}
+      {errors.length > 1 && <span className="muted"> ({errors.length} to fix)</span>}
+      {firstError.blockIndex !== undefined && (
+        <>
+          {" "}
+          <button className="link-btn" onClick={() => openBlock(firstError.blockIndex!)}>
+            Show me
+          </button>
+        </>
+      )}
+    </p>
+  );
+
   const saveButtons = (
     <>
       <button className="btn secondary" disabled={busy || !workout.name.trim()} onClick={() => save(false)}>
@@ -543,6 +561,7 @@ export default function BuilderPage() {
           <span className="ps-more">Details ›</span>
         </button>
         {msg && <p className={msg.ok ? "ok builder-msg" : "error builder-msg"}>{msg.text}</p>}
+        {publishBlocker}
 
         {workout.blocks.length === 0 && <p className="muted">No blocks yet. Add one to start.</p>}
         {blockList}
@@ -584,6 +603,7 @@ export default function BuilderPage() {
         <span className="head-actions">{saveButtons}</span>
       </header>
       {msg && <p className={msg.ok ? "ok builder-msg" : "error builder-msg"}>{msg.text}</p>}
+      {publishBlocker}
 
       <div className="builder-grid">
         <section className="col blocks-col">
