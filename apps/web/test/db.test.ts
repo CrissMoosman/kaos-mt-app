@@ -1424,6 +1424,25 @@ describe("members following programs", () => {
     expect((await finish(randomUUID())).error?.code).toBe("42501");
     expect(((await follower.db.rpc("my_programs", { p_org: gymId })).data as { programs: unknown[] }).programs).toEqual([]);
 
+    // Admins follow every program without being on it; coaches don't.
+    const adminSees = (await admin.db.rpc("my_programs", { p_org: gymId })).data as { programs: { id: string }[]; versions: { id: string }[] };
+    expect(adminSees.programs.map((p) => p.id)).toContain(unassigned.data);
+    expect(adminSees.versions.map((x) => x.id)).toContain(classVersion);
+    const byAdmin = await admin.db.rpc("record_completion", {
+      p_client_id: randomUUID(),
+      p_version_id: classVersion,
+      p_started_at: new Date(Date.now() - 30 * 60_000).toISOString(),
+      p_finished_at: new Date(Date.now() - 5 * 60_000).toISOString(),
+      p_active_ms: 23 * 60_000,
+      p_completed: true,
+      p_no_kettlebell: false,
+    });
+    expect(byAdmin.error).toBeNull();
+    await service.from("workout_completions").delete().eq("id", byAdmin.data.id);
+    const coachSees = (await coach.db.rpc("my_programs", { p_org: gymId })).data as { programs: { id: string }[] };
+    expect(coachSees.programs.map((p) => p.id)).not.toContain(unassigned.data);
+    expect((await service.from("training_program_members").select("user_id").eq("program_id", unassigned.data)).data).toEqual([]);
+
     // Assigned: the program shows with its workout ready to play, and finishing it is logged.
     const assigned = await save([follower.id]);
     expect(assigned.error).toBeNull();
