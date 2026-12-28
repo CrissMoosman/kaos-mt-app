@@ -5,6 +5,7 @@ import {
   apply,
   compile,
   cueSchedule,
+  voiceSchedule,
   formatClock,
   liveTimeline,
   position,
@@ -45,8 +46,9 @@ export function SoloPlayer(props: SoloPlayerProps) {
   const base = useMemo(() => compile(workout, { prepSec: PREP_SEC }), [workout]);
   const timeline = useMemo(() => liveTimeline(base, session), [base, session.extensions, session.insertedRests]);
   const cues = useMemo(() => cueSchedule(timeline), [timeline]);
+  const voice = useMemo(() => voiceSchedule(timeline), [timeline]);
   const summary = useMemo(() => summarize(workout), [workout]);
-  const { now, setNow, soundOn, setSoundOn, sessionRef, clockRef } = usePlayerLoop({ session, clock, cues, speed });
+  const { now, setNow, soundOn, setSoundOn, sessionRef, clockRef } = usePlayerLoop({ session, clock, cues, voice, speed });
   const [confirmEnd, setConfirmEnd] = useState(false);
   const endTimer = useRef(0);
 

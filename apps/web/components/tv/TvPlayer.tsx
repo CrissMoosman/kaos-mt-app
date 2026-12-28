@@ -5,6 +5,7 @@ import {
   apply,
   compile,
   cueSchedule,
+  voiceSchedule,
   liveTimeline,
   position,
   summarize,
@@ -61,11 +62,13 @@ export function TvPlayer(props: TvPlayerProps) {
   const base = useMemo(() => compile(workout, { prepSec: PREP_SEC }), [workout]);
   const timeline = useMemo(() => liveTimeline(base, session), [base, session.extensions, session.insertedRests]);
   const cues = useMemo(() => cueSchedule(timeline), [timeline]);
+  const voice = useMemo(() => voiceSchedule(timeline), [timeline]);
   const summary = useMemo(() => summarize(workout), [workout]);
   const { now, setNow, soundOn, setSoundOn, sessionRef, clockRef, silentRef } = usePlayerLoop({
     session,
     clock,
     cues,
+    voice,
     speed,
     silent: props.silent,
   });

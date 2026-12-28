@@ -1,4 +1,5 @@
 import type { CueKind } from "@kaos/engine";
+import { armVoice } from "./voice";
 
 /**
  * Bells and beeps synthesised with the Web Audio API, so there are no sound
@@ -18,6 +19,7 @@ function getCtor(): AudioContextCtor | null {
 
 /** Call from a key press or click. Returns whether sound is now available. */
 export function armAudio(): boolean {
+  armVoice();
   const Ctor = getCtor();
   if (!Ctor) return false;
   if (!ctx) ctx = new Ctor();

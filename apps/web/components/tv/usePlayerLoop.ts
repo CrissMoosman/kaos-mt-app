@@ -1,8 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { cuesBetween, elapsedMs, type Cue, type SessionState } from "@kaos/engine";
+import { cuesBetween, elapsedMs, voiceBetween, type Cue, type SessionState, type VoiceCue } from "@kaos/engine";
 import { isAudioArmed, playCue } from "@/lib/audio";
+import { isVoiceReady, speak, voiceLeadMs } from "@/lib/voice";
+
+/** Beeps the voice says instead, once this device has shown it can speak. */
+const SPOKEN_KINDS = new Set<Cue["kind"]>(["tick", "warning"]);
 
 /** Re-render the screen at most this often; cues are still checked every frame. */
 const RENDER_EVERY_MS = 100;
@@ -17,6 +21,8 @@ export function usePlayerLoop(opts: {
   session: SessionState;
   clock: () => number;
   cues: Cue[];
+  /** Spoken cues; spoken slightly early so they're heard on the beat. */
+  voice?: VoiceCue[];
   speed?: number;
   silent?: boolean;
 }) {
@@ -33,34 +39,53 @@ export function usePlayerLoop(opts: {
   silentRef.current = opts.silent ?? false;
   const cuesRef = useRef(opts.cues);
   cuesRef.current = opts.cues;
+  const voiceRef = useRef(opts.voice ?? []);
+  voiceRef.current = opts.voice ?? [];
   const lastElapsed = useRef<number | null>(null);
   const lastOffset = useRef(opts.session.offsetMs);
 
   useEffect(() => {
     let raf = 0;
     let lastRender = 0;
+    let lastSecond: number | null = null;
     const frame = () => {
       const t = clockRef.current();
       const s = sessionRef.current;
       if (s.status === "running") {
         const e = elapsedMs(s, t);
         // A skip (here or from a phone) moves the offset: play the new segment's start cue once.
-        if (s.offsetMs !== lastOffset.current) {
+        const skipped = s.offsetMs !== lastOffset.current;
+        if (skipped) {
           lastOffset.current = s.offsetMs;
           lastElapsed.current = e - 1;
         }
         const last = lastElapsed.current;
         // A large gap means a reload or a stall: don't replay old cues.
         if (last !== null && e > last && e - last < 1500 * speedRef.current) {
-          if (!s.muted && !silentRef.current) for (const cue of cuesBetween(cuesRef.current, last, e)) playCue(cue.kind);
+          if (!s.muted && !silentRef.current) {
+            const voiceOn = isVoiceReady() && voiceRef.current.length > 0;
+            for (const cue of cuesBetween(cuesRef.current, last, e)) {
+              if (!(voiceOn && SPOKEN_KINDS.has(cue.kind))) playCue(cue.kind);
+            }
+            if (voiceOn) {
+              const lead = voiceLeadMs() * speedRef.current;
+              // Earlier frames already spoke up to last + lead; after a skip, start from here.
+              for (const v of voiceBetween(voiceRef.current, skipped ? last : last + lead, e + lead)) speak(v.phrase);
+            }
+          }
         }
         lastElapsed.current = e;
       } else {
         lastOffset.current = s.offsetMs;
         lastElapsed.current = s.startedAt === null ? null : elapsedMs(s, t);
       }
+      // Segments start on whole seconds, so the clock turns over when elapsed
+      // does: redraw on that frame so the numbers land with the beeps and voice.
+      const second = s.startedAt === null ? null : Math.floor(elapsedMs(s, t) / 1000);
+      const turned = second !== lastSecond;
+      lastSecond = second;
       const real = performance.now();
-      if (real - lastRender >= RENDER_EVERY_MS) {
+      if (turned || real - lastRender >= RENDER_EVERY_MS) {
         lastRender = real;
         setNow(t);
         setSoundOn(isAudioArmed());
