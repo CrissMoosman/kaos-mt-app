@@ -11,26 +11,67 @@ import type { VoicePhrase } from "@kaos/engine";
 /** First guess at how long speech takes to start, before we've measured. */
 const DEFAULT_LEAD_MS = 150;
 const MAX_LEAD_MS = 600;
+const DEEP_PITCH = 0.7;
+const STORAGE_KEY = "kaos.voice";
 
 let lead = DEFAULT_LEAD_MS;
 let ready = false;
 let armed = false;
 let voice: SpeechSynthesisVoice | null = null;
+let enabledOverride: boolean | null = null;
 
 function synth(): SpeechSynthesis | null {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
   return window.speechSynthesis;
 }
 
+/**
+ * Male English voices by first name, best first, across the voices phones,
+ * Macs, Windows and Chrome ship with. Novelty voices (Fred, Ralph, Zarvox…)
+ * are left out on purpose.
+ */
+const MALE_NAMES = [
+  "andrew", "brian", "guy", "christopher", "eric", "roger", "steffan", "davis", "ryan", "thomas",
+  "aaron", "arthur", "daniel", "alex", "evan", "nathan", "reed", "gordon", "oliver", "tom", "rishi", "lee",
+  "david", "mark", "james", "george",
+];
+/** Android names its Google voices by code; these codes are the male ones. */
+const ANDROID_MALE = ["-x-iom", "-x-tpd", "-x-iol", "-x-rjs", "-x-gbd", "-x-gbg"];
+
+function voiceScore(v: SpeechSynthesisVoice): number {
+  const name = v.name.toLowerCase();
+  const first = name.replace(/^(microsoft|google|apple)\s+/, "").split(/[\s(]/)[0] ?? "";
+  let score = -1;
+  const at = MALE_NAMES.indexOf(first);
+  if (at >= 0) score = 100 - at;
+  else if (/\bmale\b/.test(name) && !name.includes("female")) score = 70;
+  else if (ANDROID_MALE.some((code) => name.includes(code))) score = 70;
+  if (score < 0) return -1;
+  // Voices on the device start speaking sooner and more steadily than online ones.
+  if (v.localService) score += 50;
+  if (v.lang.toLowerCase().replace("_", "-") === "en-us") score += 5;
+  return score;
+}
+
 function pickVoice() {
   const s = synth();
   if (!s) return;
-  const voices = s.getVoices().filter((v) => v.lang.toLowerCase().startsWith("en"));
+  const english = s.getVoices().filter((v) => v.lang.toLowerCase().startsWith("en"));
+  const male = english
+    .map((v) => ({ v, score: voiceScore(v) }))
+    .filter((x) => x.score >= 0)
+    .sort((a, b) => b.score - a.score)[0]?.v;
   voice =
-    voices.find((v) => v.lang.toLowerCase() === "en-us" && v.localService) ??
-    voices.find((v) => v.lang.toLowerCase() === "en-us") ??
-    voices[0] ??
+    male ??
+    english.find((v) => v.lang.toLowerCase().replace("_", "-") === "en-us" && v.localService) ??
+    english[0] ??
     null;
+}
+
+/** The voice this device will use, for showing on screen. */
+export function voiceName(): string | null {
+  if (!voice) pickVoice();
+  return voice?.name ?? null;
 }
 
 function utter(text: string, volume: number) {
@@ -39,7 +80,9 @@ function utter(text: string, volume: number) {
   const u = new SpeechSynthesisUtterance(text);
   if (voice) u.voice = voice;
   u.lang = voice?.lang ?? "en-US";
-  u.rate = 1.1;
+  // A lower pitch gives a deeper voice; engines that can't change pitch ignore it.
+  u.pitch = DEEP_PITCH;
+  u.rate = 1.05;
   u.volume = volume;
   const askedAt = performance.now();
   u.onstart = () => {
@@ -73,12 +116,35 @@ export function isVoiceReady(): boolean {
   return ready;
 }
 
+/** Voice on or off for this TV or phone; on unless someone turned it off here. */
+export function isVoiceEnabled(): boolean {
+  if (typeof window === "undefined") return true;
+  if (enabledOverride !== null) return enabledOverride;
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+/** Remembers the choice on this device. Call from a tap or key press so speech can start. */
+export function setVoiceEnabled(on: boolean) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, on ? "on" : "off");
+  } catch {
+    // Private mode: the choice lasts until the page reloads.
+  }
+  enabledOverride = on;
+  if (on) armVoice();
+  else synth()?.cancel();
+}
+
 /** How early to ask for speech so it's heard on time. */
 export function voiceLeadMs(): number {
   return lead;
 }
 
 export function speak(phrase: VoicePhrase) {
-  if (!ready) return;
+  if (!ready || !isVoiceEnabled()) return;
   utter(phrase, 1);
 }

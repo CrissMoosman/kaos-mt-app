@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   apply,
   compile,
@@ -16,6 +16,7 @@ import {
   type Workout,
 } from "@kaos/engine";
 import { armAudio } from "@/lib/audio";
+import { isVoiceEnabled, setVoiceEnabled } from "@/lib/voice";
 import { clipKey, isImageClip } from "@/lib/clips";
 import { useWakeLock } from "@/lib/live";
 import { PREP_SEC } from "@/components/tv/TvPlayer";
@@ -50,6 +51,18 @@ export function SoloPlayer(props: SoloPlayerProps) {
   const summary = useMemo(() => summarize(workout), [workout]);
   const { now, setNow, soundOn, setSoundOn, sessionRef, clockRef } = usePlayerLoop({ session, clock, cues, voice, speed });
   const [confirmEnd, setConfirmEnd] = useState(false);
+  // Read after mount: the server render can't see this phone's setting.
+  const [voiceOn, setVoiceOn] = useState(true);
+  useEffect(() => setVoiceOn(isVoiceEnabled()), []);
+  const toggleVoice = () => {
+    setVoiceEnabled(!voiceOn);
+    setVoiceOn(!voiceOn);
+  };
+  const voiceButton = (
+    <button className={`solo-ghost solo-voice${voiceOn ? " on" : ""}`} onClick={toggleVoice} aria-pressed={voiceOn}>
+      Voice {voiceOn ? "on" : "off"}
+    </button>
+  );
   const endTimer = useRef(0);
 
   useWakeLock(session.status === "running" || session.status === "paused");
@@ -105,7 +118,11 @@ export function SoloPlayer(props: SoloPlayerProps) {
             ))}
           </dl>
         ) : null}
-        <p className="muted small">Turn your volume up: a bell starts each move, beeps count down the last seconds.</p>
+        <p className="muted small">
+          Turn your volume up: a bell starts each move
+          {voiceOn ? ", and a voice counts you in and calls half way and the last 10 seconds." : ", and beeps count down the last seconds."}
+        </p>
+        {voiceButton}
         <button className="btn wide solo-go" onClick={start}>
           Start
         </button>
@@ -252,6 +269,7 @@ export function SoloPlayer(props: SoloPlayerProps) {
         <button className="solo-ghost" onClick={() => dispatch({ type: "extend", sec: 30 })}>
           +30 s
         </button>
+        {voiceButton}
         <button className={`solo-ghost${confirmEnd ? " danger" : ""}`} onClick={end}>
           {confirmEnd ? "Tap again to end" : "End workout"}
         </button>

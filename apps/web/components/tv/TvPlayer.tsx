@@ -14,6 +14,7 @@ import {
   type Workout,
 } from "@kaos/engine";
 import { armAudio, isAudioArmed } from "@/lib/audio";
+import { isVoiceEnabled, setVoiceEnabled } from "@/lib/voice";
 import { Done, Live, Lobby } from "./views";
 import { usePlayerLoop } from "./usePlayerLoop";
 
@@ -22,7 +23,7 @@ export const PREP_SEC = 10;
 const END_CONFIRM_MS = 3000;
 
 // LG Magic Remote and keyboard key codes.
-const K = { ok: 13, space: 32, left: 37, up: 38, right: 39, down: 40, back: 461, backspace: 8, escape: 27, m: 77 };
+const K = { ok: 13, space: 32, left: 37, up: 38, right: 39, down: 40, back: 461, backspace: 8, escape: 27, m: 77, v: 86, red: 403 };
 
 export type TvPlayerProps = {
   workout: Workout;
@@ -57,6 +58,9 @@ export function TvPlayer(props: TvPlayerProps) {
   const speed = props.speed ?? 1;
 
   const [notice, setNotice] = useState<string | null>(null);
+  // Read after mount: the server render can't see this TV's setting.
+  const [voiceOn, setVoiceOn] = useState(true);
+  useEffect(() => setVoiceOn(isVoiceEnabled()), []);
   const backPressedAt = useRef(0);
 
   const base = useMemo(() => compile(workout, { prepSec: PREP_SEC }), [workout]);
@@ -118,6 +122,16 @@ export function TvPlayer(props: TvPlayerProps) {
       const finished = s.status === "ended" || (s.status !== "lobby" && position(timeline, s, clockRef.current()).done);
       let handled = true;
 
+      // V on a keyboard, or the red button on the LG remote, at any time.
+      if (code === K.v || code === K.red) {
+        const on = !isVoiceEnabled();
+        setVoiceEnabled(on);
+        setVoiceOn(on);
+        if (s.status !== "lobby") flash(on ? "Voice on" : "Voice off · beeps only");
+        e.preventDefault();
+        return;
+      }
+
       if (s.status === "lobby") {
         if (code === K.ok || code === K.space) start();
         else if (props.onLobbyBack && (code === K.back || code === K.escape || code === K.backspace)) props.onLobbyBack();
@@ -163,7 +177,14 @@ export function TvPlayer(props: TvPlayerProps) {
 
   if (session.status === "lobby") {
     return (
-      <Lobby workout={workout} summary={summary} banner={banner} onStart={start} startLabel={props.lobbyStartLabel} />
+      <Lobby
+        workout={workout}
+        summary={summary}
+        banner={banner}
+        onStart={start}
+        startLabel={props.lobbyStartLabel}
+        voiceOn={voiceOn}
+      />
     );
   }
   if (session.status === "ended" || pos.done || !pos.segment) {

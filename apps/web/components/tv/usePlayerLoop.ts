@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cuesBetween, elapsedMs, voiceBetween, type Cue, type SessionState, type VoiceCue } from "@kaos/engine";
 import { isAudioArmed, playCue } from "@/lib/audio";
-import { isVoiceReady, speak, voiceLeadMs } from "@/lib/voice";
+import { isVoiceEnabled, isVoiceReady, speak, voiceLeadMs } from "@/lib/voice";
 
 /** Beeps the voice says instead, once this device has shown it can speak. */
 const SPOKEN_KINDS = new Set<Cue["kind"]>(["tick", "warning"]);
@@ -63,7 +63,7 @@ export function usePlayerLoop(opts: {
         // A large gap means a reload or a stall: don't replay old cues.
         if (last !== null && e > last && e - last < 1500 * speedRef.current) {
           if (!s.muted && !silentRef.current) {
-            const voiceOn = isVoiceReady() && voiceRef.current.length > 0;
+            const voiceOn = isVoiceEnabled() && isVoiceReady() && voiceRef.current.length > 0;
             for (const cue of cuesBetween(cuesRef.current, last, e)) {
               if (!(voiceOn && SPOKEN_KINDS.has(cue.kind))) playCue(cue.kind);
             }

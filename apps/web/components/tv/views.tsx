@@ -12,7 +12,7 @@ import {
   type WorkoutSummary,
 } from "@kaos/engine";
 
-export const KEYS_HINT = "OK pause · ◀ ▶ skip · ▲ +30 s · ▼ restart block · Back twice to end";
+export const KEYS_HINT = "OK pause · ◀ ▶ skip · ▲ +30 s · ▼ restart block · Red button voice · Back twice to end";
 
 /* ---------- Views ---------- */
 
@@ -23,6 +23,7 @@ export function Lobby(props: {
   onStart: () => void;
   startLabel?: string;
   keysHint?: string;
+  voiceOn?: boolean;
 }) {
   const { workout, summary } = props;
   return (
@@ -63,6 +64,11 @@ export function Lobby(props: {
         <button className="start-btn" onClick={props.onStart} autoFocus>
           {props.startLabel ?? "Press OK to turn on sound and start"}
         </button>
+        {props.voiceOn !== undefined && (
+          <p className="lobby-voice">
+            Voice countdown {props.voiceOn ? "on" : "off"} · press the red button to turn it {props.voiceOn ? "off" : "on"}
+          </p>
+        )}
         <p className="keys">{props.keysHint ?? KEYS_HINT}</p>
       </div>
     </div>

@@ -3573,3 +3573,17 @@ section[id] {
   color: #f6c08f;
   text-decoration: underline;
 }
+
+/* Voice countdown switch: on the TV lobby, and on the phone player. */
+.lobby-voice {
+  margin: 16px 0 0;
+  font-size: 22px;
+  color: #d1d5db;
+}
+.solo-voice.on {
+  border-color: rgba(229, 56, 59, 0.6);
+  color: #fff;
+}
+.solo-lobby .solo-voice {
+  align-self: center;
+}
