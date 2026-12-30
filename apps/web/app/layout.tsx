@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { LAYOUT_SCRIPT } from "@/lib/layout";
 
 export const metadata: Metadata = {
   title: "KAOSMT Training",
@@ -14,7 +15,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    // The head script sets data-layout before React loads, so tell React it's expected.
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: LAYOUT_SCRIPT }} />
+      </head>
       <body>{children}</body>
     </html>
   );

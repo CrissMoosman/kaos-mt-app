@@ -23,7 +23,10 @@ export const PREP_SEC = 10;
 const END_CONFIRM_MS = 3000;
 
 // LG Magic Remote and keyboard key codes.
-const K = { ok: 13, space: 32, left: 37, up: 38, right: 39, down: 40, back: 461, backspace: 8, escape: 27, m: 77, v: 86, red: 403 };
+/** LG remote and keyboard key codes. */
+export const TV_KEYS = { ok: 13, space: 32, left: 37, up: 38, right: 39, down: 40, back: 461, backspace: 8, escape: 27, m: 77, v: 86, red: 403 };
+
+const K = TV_KEYS;
 
 export type TvPlayerProps = {
   workout: Workout;

@@ -3587,3 +3587,306 @@ section[id] {
 .solo-lobby .solo-voice {
   align-self: center;
 }
+
+/* ---------- Member player on a TV ----------
+   <html data-layout="tv"> (set from the user agent, see lib/layout.ts).
+   Everything fits one 16:9 screen with no scrolling: status, demo clip and
+   up next on the left, the move and a big countdown on the right. Sizes are
+   in vh, and nothing here needs a newer browser than older LG TVs have. */
+html[data-layout="tv"] body {
+  overflow: hidden;
+}
+
+html[data-layout="tv"] .solo.solo-play {
+  height: 100vh;
+  min-height: 0;
+  max-width: none;
+  padding: 2.4vh 2.6vw;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-row-gap: 2vh;
+  overflow: hidden;
+  cursor: none;
+}
+
+html[data-layout="tv"] .solo-play .glass {
+  border-radius: 2.2vh;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+html[data-layout="tv"] .solo-play .solo-titlebar {
+  padding: 1vh 1.6vw 1vh 1vw;
+  border-radius: 1.8vh;
+}
+html[data-layout="tv"] .solo-play .solo-logo {
+  width: 5vh;
+  height: 5vh;
+  border-radius: 1vh;
+}
+html[data-layout="tv"] .solo-play .solo-brand-name {
+  font-size: 2.6vh;
+  margin-left: 0.8vw;
+}
+html[data-layout="tv"] .solo-play .solo-title {
+  font-size: 3.2vh;
+}
+
+html[data-layout="tv"] .solo-play .solo-stage {
+  margin: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 36fr) minmax(0, 64fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "status now"
+    "next now";
+  grid-gap: 2vh 1.6vw;
+}
+html[data-layout="tv"] .solo-play .solo-stage.has-clip {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "status now"
+    "clip now"
+    "next now";
+}
+
+html[data-layout="tv"] .solo-play .solo-status {
+  grid-area: status;
+  padding: 2vh 1.4vw;
+}
+html[data-layout="tv"] .solo-play .solo-status-top {
+  font-size: 2.2vh;
+}
+html[data-layout="tv"] .solo-play .solo-chip {
+  font-size: 2.2vh;
+  padding: 0.5vh 1vw;
+}
+html[data-layout="tv"] .solo-play .solo-total-left {
+  font-size: 5vh;
+}
+html[data-layout="tv"] .solo-play .solo-caption {
+  font-size: 1.9vh;
+}
+html[data-layout="tv"] .solo-play .solo-progress {
+  height: 1.1vh;
+  margin-top: 1.6vh;
+}
+
+html[data-layout="tv"] .solo-play .solo-clip {
+  grid-area: clip;
+  min-height: 0;
+  height: 100%;
+}
+html[data-layout="tv"] .solo-play .solo-clip video,
+html[data-layout="tv"] .solo-play .solo-clip img {
+  border-radius: 2.1vh;
+}
+html[data-layout="tv"] .solo-play .solo-clip-tag {
+  font-size: 2vh;
+  padding: 0.6vh 1vw;
+  left: 1vh;
+  bottom: 1vh;
+}
+
+html[data-layout="tv"] .solo-play .solo-next {
+  grid-area: next;
+  min-height: 0;
+  padding: 2.4vh 1.6vw;
+}
+html[data-layout="tv"] .solo-play .solo-stage:not(.has-clip) .solo-next {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+html[data-layout="tv"] .solo-play .solo-next-name {
+  font-size: 5.4vh;
+}
+html[data-layout="tv"] .solo-play .solo-stage:not(.has-clip) .solo-next-name {
+  font-size: 7vh;
+}
+html[data-layout="tv"] .solo-play .solo-next-time {
+  font-size: 3.2vh;
+  padding: 1vh 1vw;
+  border-radius: 1.4vh;
+}
+
+html[data-layout="tv"] .solo-play .solo-now {
+  grid-area: now;
+  min-height: 0;
+  padding: 3vh 2vw;
+  justify-content: center;
+  overflow: hidden;
+}
+html[data-layout="tv"] .solo-play .solo-phase {
+  font-size: 2.6vh;
+}
+html[data-layout="tv"] .solo-play .solo-dot {
+  width: 1.5vh;
+  height: 1.5vh;
+  margin-right: 0.6vw;
+}
+html[data-layout="tv"] .solo-play .solo-label {
+  margin-top: 1.2vh;
+  font-size: 6.6vh;
+  line-height: 1.08;
+  max-height: 2.2em;
+  overflow: hidden;
+}
+html[data-layout="tv"] .solo-play .solo-swap,
+html[data-layout="tv"] .solo-play .solo-meaning {
+  font-size: 2.4vh;
+}
+html[data-layout="tv"] .solo-play .solo-ring {
+  width: 50vh;
+  height: 50vh;
+  max-width: 100%;
+  margin-top: 2.4vh;
+  flex: none;
+}
+html[data-layout="tv"] .solo-play .solo-clock {
+  /* A quarter of the ring, like the phone, without container units. */
+  font-size: 12.5vh;
+}
+
+/* The remote drives it: no touch buttons, a key guide along the bottom. */
+html[data-layout="tv"] .solo-play .solo-controls,
+html[data-layout="tv"] .solo-play .solo-secondary {
+  display: none;
+}
+html[data-layout="tv"] .solo-play .solo-sound {
+  position: absolute;
+  top: 11vh;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 2.6vh;
+  padding: 1vh 2vw;
+  z-index: 2;
+}
+.solo-keys {
+  margin: 0;
+  font-size: 2.3vh;
+  color: rgba(255, 255, 255, 0.55);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.solo-keys.confirm {
+  color: #fff;
+  font-weight: 700;
+}
+
+/* Start and finish screens on a TV: bigger type, and focus you can see. */
+html[data-layout="tv"] .solo-lobby,
+html[data-layout="tv"] .solo-done {
+  height: 100vh;
+  min-height: 0;
+  max-width: 64vw;
+  padding: 4vh 0;
+  overflow: hidden;
+  font-size: 2.6vh;
+}
+html[data-layout="tv"] .solo-lobby h1,
+html[data-layout="tv"] .solo-done h1 {
+  font-size: 7vh;
+  margin: 1vh 0;
+}
+html[data-layout="tv"] .solo-lobby .solo-total {
+  font-size: 11vh;
+}
+html[data-layout="tv"] .solo-done .solo-total {
+  font-size: 4vh;
+}
+html[data-layout="tv"] .solo-lobby .muted,
+html[data-layout="tv"] .solo-done .muted {
+  font-size: 2.8vh;
+}
+html[data-layout="tv"] .solo-lobby .small {
+  font-size: 2.4vh;
+}
+html[data-layout="tv"] .solo-lobby .link-btn {
+  font-size: 2.4vh;
+}
+html[data-layout="tv"] .solo-lobby .solo-key {
+  max-width: 50vw;
+  font-size: 2.4vh;
+}
+html[data-layout="tv"] .solo-lobby .solo-voice {
+  font-size: 2.2vh;
+  padding: 1vh 1.6vw;
+}
+html[data-layout="tv"] .solo-lobby .solo-go,
+html[data-layout="tv"] .solo-done .btn {
+  align-self: center;
+  width: 40vw;
+  font-size: 3.4vh;
+  padding: 2.2vh;
+  border-radius: 1.6vh;
+}
+html[data-layout="tv"] .solo button:focus {
+  outline: 0.5vh solid #fff;
+  outline-offset: 0.5vh;
+}
+
+/* TV, no demo clip: the block's moves fill the left column. */
+html[data-layout="tv"] .solo-play .solo-stage.has-list {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "status now"
+    "list now"
+    "next now";
+}
+html[data-layout="tv"] .solo-play .solo-stage.has-list .solo-next {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+html[data-layout="tv"] .solo-play .solo-stage.has-list .solo-next-name {
+  font-size: 5vh;
+}
+.solo-blocklist {
+  grid-area: list;
+  min-height: 0;
+  overflow: hidden;
+  padding: 2vh 0 1vh;
+  text-align: left;
+}
+.solo-blocklist .solo-caption {
+  display: block;
+  padding: 0 1.4vw 1vh;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.solo-blocklist ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.solo-row {
+  display: flex;
+  align-items: baseline;
+  padding: 0.9vh 1.4vw;
+  font-size: 2.8vh;
+  border-left: 0.6vh solid transparent;
+}
+.solo-row .solo-mono {
+  flex: none;
+  width: 5.5vw;
+  color: rgba(255, 255, 255, 0.5);
+}
+.solo-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.solo-row.active {
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.08);
+  border-left-color: var(--accent);
+}
+.solo-row.done {
+  opacity: 0.38;
+}

@@ -15,11 +15,12 @@ import {
   type SessionState,
   type Workout,
 } from "@kaos/engine";
-import { armAudio } from "@/lib/audio";
+import { armAudio, isAudioArmed } from "@/lib/audio";
+import { currentLayout } from "@/lib/layout";
 import { isVoiceEnabled, setVoiceEnabled } from "@/lib/voice";
 import { clipKey, isImageClip } from "@/lib/clips";
 import { useWakeLock } from "@/lib/live";
-import { PREP_SEC } from "@/components/tv/TvPlayer";
+import { PREP_SEC, TV_KEYS as K } from "@/components/tv/TvPlayer";
 import { usePlayerLoop } from "@/components/tv/usePlayerLoop";
 import { Meaning } from "@/components/tv/views";
 import { Logo } from "@/components/brand/Logo";
@@ -40,7 +41,11 @@ export type SoloPlayerProps = {
   onExit: () => void;
 };
 
-/** The member's player: the TV layout made for one phone, with demo clips. */
+/**
+ * The member's player, with demo clips. Phones get a stacked layout; TVs
+ * (see lib/layout) get a wide one driven by the remote, styled from
+ * <html data-layout="tv">.
+ */
 export function SoloPlayer(props: SoloPlayerProps) {
   const { workout, session, clock, commit } = props;
   const speed = props.speed ?? 1;
@@ -64,6 +69,9 @@ export function SoloPlayer(props: SoloPlayerProps) {
     </button>
   );
   const endTimer = useRef(0);
+  // Which layout the head script chose; read after mount, like the voice setting.
+  const [tv, setTv] = useState(false);
+  useEffect(() => setTv(currentLayout() === "tv"), []);
 
   useWakeLock(session.status === "running" || session.status === "paused");
 
@@ -92,6 +100,45 @@ export function SoloPlayer(props: SoloPlayerProps) {
     }
     dispatch({ type: "end" });
   };
+
+  // TV remote and keyboard: OK pause, ◀ ▶ skip, ▲ +30 s, ▼ restart block,
+  // red button (or V) voice, Back twice to end.
+  const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  onKey.current = (e: KeyboardEvent) => {
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+    const code = e.keyCode;
+    const s = sessionRef.current;
+    const isOk = code === K.ok || code === K.space;
+    const isBack = code === K.back || code === K.backspace || code === K.escape;
+    let handled = true;
+
+    if (code === K.v || code === K.red) toggleVoice();
+    else if (s.status === "lobby") {
+      if (isOk) start();
+      else if (isBack) props.onExit();
+      else handled = false;
+    } else if (s.status === "ended" || position(timeline, s, clockRef.current()).done) {
+      if (isOk || isBack) props.onExit();
+      else handled = false;
+    } else if (isOk) {
+      if (!isAudioArmed()) setSoundOn(armAudio());
+      else dispatch({ type: s.status === "paused" ? "resume" : "pause" });
+    } else if (code === K.left) dispatch({ type: "previous" });
+    else if (code === K.right) dispatch({ type: "next" });
+    else if (code === K.up) dispatch({ type: "extend", sec: 30 });
+    else if (code === K.down) dispatch({ type: "restartBlock" });
+    else if (isBack) end();
+    else handled = false;
+
+    // Also stops OK from clicking the focused button a second time.
+    if (handled) e.preventDefault();
+  };
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => onKey.current(e);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
 
   const clipFor = (name: string | undefined) => (name ? props.clips[clipKey(name)] : undefined);
   const pos = position(timeline, session, now);
@@ -123,8 +170,8 @@ export function SoloPlayer(props: SoloPlayerProps) {
           {voiceOn ? ", and a voice counts you in and calls half way and the last 10 seconds." : ", and beeps count down the last seconds."}
         </p>
         {voiceButton}
-        <button className="btn wide solo-go" onClick={start}>
-          Start
+        <button className="btn wide solo-go" onClick={start} ref={tv ? focusOnTv : undefined}>
+          {tv ? "Press OK to start" : "Start"}
         </button>
       </main>
     );
@@ -137,7 +184,7 @@ export function SoloPlayer(props: SoloPlayerProps) {
         <h1>{session.status === "ended" ? "Workout stopped" : "Workout complete"}</h1>
         <p className="solo-total">{workout.name}</p>
         {props.saveText && <p className="muted">{props.saveText}</p>}
-        <button className="btn wide" onClick={props.onExit}>
+        <button className="btn wide" onClick={props.onExit} ref={tv ? focusOnTv : undefined}>
           Back to workouts
         </button>
       </main>
@@ -172,7 +219,7 @@ export function SoloPlayer(props: SoloPlayerProps) {
         </span>
       </header>
 
-      <div className="solo-stage">
+      <div className={`solo-stage${clip ? " has-clip" : tv ? " has-list" : ""}`}>
         <div className="glass solo-status">
           <div className="solo-status-top">
             <span className="solo-chip">{seg.blockIndex >= 0 ? seg.blockName : "Warm-up"}</span>
@@ -235,6 +282,8 @@ export function SoloPlayer(props: SoloPlayerProps) {
           </div>
         )}
 
+        {tv && !clip && <BlockList segments={timeline.segments} current={seg} upcoming={upcoming} />}
+
         <div className="glass solo-next">
           <div className="solo-next-text">
             <span className="solo-caption">{pos.next ? "Up next" : "Last one"}</span>
@@ -246,7 +295,7 @@ export function SoloPlayer(props: SoloPlayerProps) {
 
       {!soundOn && !session.muted && (
         <button className="pill warn solo-sound" onClick={() => setSoundOn(armAudio())}>
-          Sound is off · tap to turn it on
+          Sound is off · {tv ? "press OK" : "tap"} to turn it on
         </button>
       )}
 
@@ -274,8 +323,47 @@ export function SoloPlayer(props: SoloPlayerProps) {
           {confirmEnd ? "Tap again to end" : "End workout"}
         </button>
       </div>
+      {tv && (
+        <p className={`solo-keys${confirmEnd ? " confirm" : ""}`}>
+          {confirmEnd
+            ? "Press Back again to end the workout"
+            : `OK ${paused ? "resume" : "pause"} · ◀ ▶ skip · ▲ +30 s · ▼ restart block · Red button voice ${voiceOn ? "off" : "on"} · Back twice to end`}
+        </p>
+      )}
     </main>
   );
+}
+
+/** TV only, when there's no demo clip: the moves in this block (or the next, during prep or rest). */
+function BlockList(props: { segments: Segment[]; current: Segment; upcoming: Segment | null }) {
+  const anchor = props.current.kind === "work" ? props.current : props.upcoming;
+  if (!anchor) return null;
+  const rows = props.segments.filter((s) => s.blockIndex === anchor.blockIndex && !s.restAfterBlock);
+  const blockStart = rows[0]?.startMs ?? 0;
+  const active = rows.findIndex((s) => s.index === props.current.index);
+  // Keep the current move in view: start a couple of rows above it.
+  const first = Math.max(0, Math.min(active - 2, rows.length - 7));
+  return (
+    <div className="glass solo-blocklist">
+      <div className="solo-caption">{props.current.kind === "work" ? "This block" : "Next block"} · {anchor.blockName}</div>
+      <ol>
+        {rows.slice(first, first + 7).map((s) => {
+          const state = s.index === props.current.index ? "active" : s.index < props.current.index ? "done" : "upcoming";
+          return (
+            <li key={s.index} className={`solo-row ${state}`}>
+              <span className="solo-mono">{formatClock(s.startMs - blockStart)}</span>
+              <span className="solo-row-name">{s.kind === "rest" ? "Rest" : s.label}</span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+/** On a TV the remote's OK should press the main button straight away. */
+function focusOnTv(el: HTMLButtonElement | null) {
+  el?.focus();
 }
 
 function exerciseOf(workout: Workout, seg: Segment) {
