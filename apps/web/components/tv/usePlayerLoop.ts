@@ -68,9 +68,12 @@ export function usePlayerLoop(opts: {
               if (!(voiceOn && SPOKEN_KINDS.has(cue.kind))) playCue(cue.kind);
             }
             if (voiceOn) {
+              // Clips are handed over a little early and scheduled for their exact moment.
+              // Earlier frames already covered up to last + lead; after a skip, start from here.
               const lead = voiceLeadMs() * speedRef.current;
-              // Earlier frames already spoke up to last + lead; after a skip, start from here.
-              for (const v of voiceBetween(voiceRef.current, skipped ? last : last + lead, e + lead)) speak(v.phrase);
+              for (const v of voiceBetween(voiceRef.current, skipped ? last : last + lead, e + lead)) {
+                speak(v.phrase, Math.max(0, v.atMs - e) / speedRef.current / 1000);
+              }
             }
           }
         }
