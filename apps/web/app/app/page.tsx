@@ -25,6 +25,8 @@ import { AppShell } from "@/components/nav/AppShell";
 import { MyProgramView, todaysProgramWorkouts } from "@/components/member/MyProgram";
 import { myPrograms, type MyPrograms } from "@/lib/programs";
 import { Logo } from "@/components/brand/Logo";
+import { currentLayout } from "@/lib/layout";
+import { startSpatialNav } from "@/lib/spatialNav";
 
 /**
  * The member app: phone-first home training. GymDesk decides who gets in;
@@ -49,6 +51,14 @@ export default function MemberApp() {
   const [programsFailed, setProgramsFailed] = useState(false);
   const [view, setView] = useState<View>({ kind: "library" });
   const [error, setError] = useState<string | null>(null);
+  const [tv, setTv] = useState(false);
+
+  // On a TV the remote's arrows move between cards, filters and the menu.
+  useEffect(() => {
+    if (currentLayout() !== "tv") return;
+    setTv(true);
+    return startSpatialNav(firstTarget);
+  }, []);
 
   const check = useCallback(async () => {
     if (!db) return;
@@ -116,6 +126,12 @@ export default function MemberApp() {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
+  // Each screen starts with its main choice selected, ready for OK.
+  useEffect(() => {
+    if (!tv || load !== "ready") return;
+    const frame = requestAnimationFrame(() => firstTarget()?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [tv, load, view, library === null]);
   const go = (v: View) => {
     if (v.kind === "workout") window.history.pushState(null, "", window.location.pathname);
     else window.history.replaceState(null, "", navHref(v));
@@ -248,6 +264,16 @@ function viewFromUrl(): View {
 
 function navHref(v: View): string {
   return (PAGE_VIEWS as string[]).includes(v.kind) ? `/app?view=${v.kind}` : "/app";
+}
+
+/** What the remote selects first on a screen: Start, a workout, or the first button. */
+function firstTarget(): HTMLElement | null {
+  const order = [".member-start:not([disabled])", ".resume-card .btn", ".member-card", ".shell-main main button:not([disabled])", ".shell-main main a[href]"];
+  for (const selector of order) {
+    const el = document.querySelector<HTMLElement>(selector);
+    if (el) return el;
+  }
+  return null;
 }
 
 function Shell(props: { children: React.ReactNode }) {
@@ -571,13 +597,13 @@ function WorkoutDetail(props: { db: ReturnType<typeof supabase>; version: Versio
   };
 
   return (
-    <>
-      <button className="link-btn" onClick={props.onBack}>
+    <div className="member-detail">
+      <button className="link-btn member-detail-back" onClick={props.onBack}>
         ← Back
       </button>
       <h1>{original.name}</h1>
       <p className="member-total">{formatClock(props.version.total_ms)}</p>
-      <p className="muted">{equipment.length ? `You’ll need: ${equipment.join(", ")}` : "No equipment needed"}</p>
+      <p className="muted member-equip">{equipment.length ? `You’ll need: ${equipment.join(", ")}` : "No equipment needed"}</p>
 
       {canSwap && (
         <label className="switch-row">
@@ -614,7 +640,7 @@ function WorkoutDetail(props: { db: ReturnType<typeof supabase>; version: Versio
       <button className="btn wide member-start" disabled={!!preparing} onClick={() => void start()}>
         {preparing ?? "Start workout"}
       </button>
-    </>
+    </div>
   );
 }
 

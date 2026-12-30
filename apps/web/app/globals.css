@@ -3890,3 +3890,140 @@ html[data-layout="tv"] .solo-play .solo-stage.has-list .solo-next-name {
 .solo-row.done {
   opacity: 0.38;
 }
+
+/* ---------- Member pages on a TV ----------
+   Sized for a 1280 × 720 screen and scaled up on bigger ones (most TV
+   browsers report 1920 × 1080), so text reads from across the room. The
+   remote moves a white focus ring between cards (see lib/spatialNav.ts). */
+html[data-layout="tv"] .shell {
+  zoom: 1;
+}
+@media (min-width: 1600px) {
+  html[data-layout="tv"] .shell {
+    zoom: 1.5;
+  }
+}
+@media (min-width: 2500px) {
+  html[data-layout="tv"] .shell {
+    zoom: 3;
+  }
+}
+html[data-layout="tv"] .shell-main {
+  min-height: 0;
+}
+
+html[data-layout="tv"] .page.member {
+  max-width: none;
+  padding: 28px 40px 48px;
+  font-size: 17px;
+}
+html[data-layout="tv"] .page.member h1 {
+  font-size: 34px;
+}
+
+html[data-layout="tv"] .member-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-gap: 14px;
+}
+html[data-layout="tv"] .member-list li {
+  display: flex;
+}
+html[data-layout="tv"] .member-card {
+  margin: 0;
+  min-height: 112px;
+  padding: 16px 18px;
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+html[data-layout="tv"] .member-card-name {
+  font-size: 21px;
+  line-height: 1.2;
+  margin-bottom: 6px;
+}
+html[data-layout="tv"] .featured-row {
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-gap: 14px;
+}
+html[data-layout="tv"] .library-section h2 {
+  font-size: 22px;
+  margin: 26px 0 12px;
+}
+html[data-layout="tv"] .chip {
+  font-size: 16px;
+  padding: 8px 16px;
+}
+
+/* The remote's focus ring: big, white, and the card lifts. */
+html[data-layout="tv"] .shell a:focus,
+html[data-layout="tv"] .shell button:focus,
+html[data-layout="tv"] .shell input:focus,
+html[data-layout="tv"] .shell select:focus {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+html[data-layout="tv"] .member-card:focus {
+  transform: scale(1.04);
+  background: #1f1f1f;
+}
+html[data-layout="tv"] .chip:focus {
+  transform: scale(1.06);
+}
+html[data-layout="tv"] .drawer-link:focus {
+  background: #1a1a1a;
+  color: #fff;
+}
+
+/* A workout before starting: details on the left, its blocks on the right. */
+html[data-layout="tv"] .member-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  grid-template-areas:
+    "back blocks"
+    "title blocks"
+    "total blocks"
+    "equip blocks"
+    "switch blocks"
+    "start blocks"
+    ". blocks";
+  grid-template-rows: auto auto auto auto auto auto 1fr;
+  grid-column-gap: 40px;
+  align-items: start;
+}
+html[data-layout="tv"] .member-detail-back {
+  grid-area: back;
+  justify-self: start;
+}
+html[data-layout="tv"] .member-detail h1 {
+  grid-area: title;
+  font-size: 40px;
+  line-height: 1.1;
+}
+html[data-layout="tv"] .member-detail .member-total {
+  grid-area: total;
+  font-size: 64px;
+}
+html[data-layout="tv"] .member-detail .member-equip {
+  grid-area: equip;
+  font-size: 19px;
+}
+html[data-layout="tv"] .member-detail .switch-row {
+  grid-area: switch;
+}
+html[data-layout="tv"] .member-detail .member-start {
+  grid-area: start;
+  position: static;
+  margin-top: 18px;
+  font-size: 22px;
+  padding: 18px;
+}
+html[data-layout="tv"] .member-detail .member-blocks {
+  grid-area: blocks;
+  margin: 8px 0 0;
+  columns: 2;
+  column-gap: 28px;
+  font-size: 18px;
+}
+html[data-layout="tv"] .member-detail .member-blocks > li {
+  break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+}
