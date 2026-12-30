@@ -26,7 +26,6 @@ import { MyProgramView, todaysProgramWorkouts } from "@/components/member/MyProg
 import { myPrograms, type MyPrograms } from "@/lib/programs";
 import { Logo } from "@/components/brand/Logo";
 import { currentLayout } from "@/lib/layout";
-import { startSpatialNav } from "@/lib/spatialNav";
 
 /**
  * The member app: phone-first home training. GymDesk decides who gets in;
@@ -53,12 +52,8 @@ export default function MemberApp() {
   const [error, setError] = useState<string | null>(null);
   const [tv, setTv] = useState(false);
 
-  // On a TV the remote's arrows move between cards, filters and the menu.
-  useEffect(() => {
-    if (currentLayout() !== "tv") return;
-    setTv(true);
-    return startSpatialNav(firstTarget);
-  }, []);
+  // On a TV (the remote itself is wired up for every page in TvRemote).
+  useEffect(() => setTv(currentLayout() === "tv"), []);
 
   const check = useCallback(async () => {
     if (!db) return;

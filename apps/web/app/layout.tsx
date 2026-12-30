@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { LAYOUT_SCRIPT } from "@/lib/layout";
+import { TvRemote } from "@/components/tv/TvRemote";
 
 export const metadata: Metadata = {
   title: "KAOSMT Training",
@@ -20,7 +21,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: LAYOUT_SCRIPT }} />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <TvRemote />
+      </body>
     </html>
   );
 }

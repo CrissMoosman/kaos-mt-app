@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickNext, type Box } from "../lib/spatialNav";
+import { ownsRemote, pickNext, type Box } from "../lib/spatialNav";
 
 const box = (left: number, top: number, w = 100, h = 60): Box => ({ left, top, right: left + w, bottom: top + h });
 
@@ -41,5 +41,12 @@ describe("remote arrow navigation", () => {
     const wide = box(120, 160, 340, 60); // a full-width button below the grid
     const from = box(360, 80);
     expect(pickNext(from, [wide, box(120, 240)], "down")).toBe(0);
+  });
+});
+
+describe("pages that drive the remote themselves", () => {
+  it("leaves the timer screens alone", () => {
+    for (const p of ["/tv", "/tv/home", "/tv/local", "/app/play"]) expect(ownsRemote(p)).toBe(true);
+    for (const p of ["/", "/app", "/coach", "/builder", "/programs", "/tvguide", "/app/player"]) expect(ownsRemote(p)).toBe(false);
   });
 });

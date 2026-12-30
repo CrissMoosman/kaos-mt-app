@@ -65,6 +65,11 @@ export function pickNext(from: Box, boxes: Box[], dir: Direction): number {
   return best;
 }
 
+/** Timer screens with their own remote keys: the gym TV, the home TV and the member player. */
+export function ownsRemote(pathname: string): boolean {
+  return /^\/tv(\/|$)/.test(pathname) || /^\/app\/play(\/|$)/.test(pathname);
+}
+
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex="0"]';
 
 const KEYS: Record<number, Direction> = { 37: "left", 38: "up", 39: "right", 40: "down" };
@@ -88,16 +93,18 @@ function isTyping(el: Element | null): boolean {
 
 /**
  * Starts remote navigation on the page. `first` picks what to focus when
- * nothing is focused yet. Returns a function that stops it.
+ * nothing is focused yet; while `skip` is true the page handles the remote
+ * itself. Returns a function that stops it.
  */
-export function startSpatialNav(first: () => HTMLElement | null): () => void {
+export function startSpatialNav(first: () => HTMLElement | null, skip: () => boolean = () => false): () => void {
   const onKey = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || skip()) return;
     const active = document.activeElement as HTMLElement | null;
     const typing = isTyping(active);
 
     if (BACK.includes(e.keyCode)) {
-      if (typing) return;
+      // An open dialog closes itself on Back; don't leave the page too.
+      if (typing || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       e.preventDefault();
       window.history.back();
       return;

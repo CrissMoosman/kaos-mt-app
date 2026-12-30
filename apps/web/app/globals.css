@@ -3892,22 +3892,9 @@ html[data-layout="tv"] .solo-play .solo-stage.has-list .solo-next-name {
 }
 
 /* ---------- Member pages on a TV ----------
-   Sized for a 1280 × 720 screen and scaled up on bigger ones (most TV
-   browsers report 1920 × 1080), so text reads from across the room. The
-   remote moves a white focus ring between cards (see lib/spatialNav.ts). */
-html[data-layout="tv"] .shell {
-  zoom: 1;
-}
-@media (min-width: 1600px) {
-  html[data-layout="tv"] .shell {
-    zoom: 1.5;
-  }
-}
-@media (min-width: 2500px) {
-  html[data-layout="tv"] .shell {
-    zoom: 3;
-  }
-}
+   The whole app is scaled for TVs below ("Every page on a TV"); these
+   rules lay the member pages out for the wide screen. The remote moves a
+   white focus ring between cards (see lib/spatialNav.ts). */
 html[data-layout="tv"] .shell-main {
   min-height: 0;
 }
@@ -3954,10 +3941,12 @@ html[data-layout="tv"] .chip {
 }
 
 /* The remote's focus ring: big, white, and the card lifts. */
-html[data-layout="tv"] .shell a:focus,
-html[data-layout="tv"] .shell button:focus,
-html[data-layout="tv"] .shell input:focus,
-html[data-layout="tv"] .shell select:focus {
+html[data-layout="tv"] a:focus,
+html[data-layout="tv"] button:focus,
+html[data-layout="tv"] input:focus,
+html[data-layout="tv"] select:focus,
+html[data-layout="tv"] textarea:focus,
+html[data-layout="tv"] [tabindex="0"]:focus {
   outline: 3px solid #fff;
   outline-offset: 3px;
 }
@@ -4026,4 +4015,80 @@ html[data-layout="tv"] .member-detail .member-blocks {
 html[data-layout="tv"] .member-detail .member-blocks > li {
   break-inside: avoid;
   -webkit-column-break-inside: avoid;
+}
+
+/* ---------- Every page on a TV ----------
+   Pages are sized for a 1280 × 720 screen; on bigger TVs (most report
+   1920 × 1080) the whole page is scaled up so it reads from across the
+   room. The timer screens (.tv, .solo) are already sized to the screen, so
+   they undo the scaling. */
+@media (min-width: 1600px) {
+  html[data-layout="tv"] body {
+    zoom: 1.5;
+  }
+  html[data-layout="tv"] .tv,
+  html[data-layout="tv"] .solo {
+    zoom: 0.6667;
+  }
+  /* vh is scaled too, so a full screen is 100 / 1.5. */
+  html[data-layout="tv"] .landing {
+    min-height: 66.6vh;
+  }
+}
+@media (min-width: 2500px) {
+  html[data-layout="tv"] body {
+    zoom: 3;
+  }
+  html[data-layout="tv"] .tv,
+  html[data-layout="tv"] .solo {
+    zoom: 0.3333;
+  }
+  html[data-layout="tv"] .landing {
+    min-height: 33.3vh;
+  }
+}
+/* Full-height pages would scroll once scaled: let them size to their content. */
+html[data-layout="tv"] .remote {
+  min-height: 0;
+}
+/* The landing page side by side: the brand on the left, sign-in on the right. */
+html[data-layout="tv"] .landing {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-content: center;
+  padding: 32px 40px 24px;
+}
+html[data-layout="tv"] .landing-hero {
+  flex: 0 1 400px;
+  margin: 0 56px 0 0;
+}
+html[data-layout="tv"] .landing-logo {
+  width: 132px;
+  height: 132px;
+  margin: 0 auto;
+}
+html[data-layout="tv"] .landing-card {
+  flex: 0 1 440px;
+  margin: 0;
+}
+html[data-layout="tv"] .landing-foot {
+  flex: 1 0 100%;
+  text-align: center;
+  margin-top: 20px;
+}
+html[data-layout="tv"] .page {
+  max-width: none;
+  padding-left: 40px;
+  padding-right: 40px;
+}
+html[data-layout="tv"] .page.narrow {
+  max-width: 640px;
+}
+/* The menu can be taller than a scaled-up TV screen: it scrolls with the
+   remote's focus, so hide its scrollbar. */
+html[data-layout="tv"] .drawer {
+  scrollbar-width: none;
+}
+html[data-layout="tv"] .drawer::-webkit-scrollbar {
+  display: none;
 }
