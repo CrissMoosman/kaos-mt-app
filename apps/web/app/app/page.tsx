@@ -26,6 +26,7 @@ import { MyProgramView, todaysProgramWorkouts } from "@/components/member/MyProg
 import { myPrograms, type MyPrograms } from "@/lib/programs";
 import { Logo } from "@/components/brand/Logo";
 import { currentLayout } from "@/lib/layout";
+import { RoundCarousel } from "@/components/member/RoundCarousel";
 
 /**
  * The member app: phone-first home training. GymDesk decides who gets in;
@@ -564,6 +565,9 @@ function WorkoutDetail(props: { db: ReturnType<typeof supabase>; version: Versio
 
   const workout = noKb && canSwap ? withoutKettlebell(original) : original;
   const equipment = workoutEquipment(workout);
+  // On a TV the rounds show one at a time beside the details.
+  const [tv, setTv] = useState(false);
+  useEffect(() => setTv(currentLayout() === "tv"), []);
 
   const [preparing, setPreparing] = useState<string | null>(null);
   const start = async () => {
@@ -610,27 +614,31 @@ function WorkoutDetail(props: { db: ReturnType<typeof supabase>; version: Versio
         </label>
       )}
 
-      <ol className="member-blocks">
-        {workout.blocks.map((b) => (
-          <li key={b.id} className={b.type === "rest" ? "rest" : ""}>
-            <div className="member-block-head">
-              <span>{b.name}</span>
-              <span className="muted">{formatClock(blockDurationSec(b) * 1000)}</span>
-            </div>
-            {b.type !== "rest" && (
-              <ul>
-                {b.exercises.map((e, i) => (
-                  <li key={i}>
-                    {e.name}
-                    {e.swappedFrom && <span className="muted small"> · instead of {e.swappedFrom}</span>}
-                  </li>
-                ))}
-                {b.rounds > 1 && <li className="muted small">× {b.rounds} rounds</li>}
-              </ul>
-            )}
-          </li>
-        ))}
-      </ol>
+      {tv ? (
+        <RoundCarousel workout={workout} />
+      ) : (
+        <ol className="member-blocks">
+          {workout.blocks.map((b) => (
+            <li key={b.id} className={b.type === "rest" ? "rest" : ""}>
+              <div className="member-block-head">
+                <span>{b.name}</span>
+                <span className="muted">{formatClock(blockDurationSec(b) * 1000)}</span>
+              </div>
+              {b.type !== "rest" && (
+                <ul>
+                  {b.exercises.map((e, i) => (
+                    <li key={i}>
+                      {e.name}
+                      {e.swappedFrom && <span className="muted small"> · instead of {e.swappedFrom}</span>}
+                    </li>
+                  ))}
+                  {b.rounds > 1 && <li className="muted small">× {b.rounds} rounds</li>}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
 
       <button className="btn wide member-start" disabled={!!preparing} onClick={() => void start()}>
         {preparing ?? "Start workout"}

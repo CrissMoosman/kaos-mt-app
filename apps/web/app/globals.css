@@ -4015,6 +4015,88 @@ html[data-layout="tv"] .member-detail .member-blocks > li {
   -webkit-column-break-inside: avoid;
 }
 
+/* The rounds on a TV: one at a time, changing every 3 seconds
+   (components/member/RoundCarousel.tsx). All slides share one grid cell, so
+   the box keeps the height of the longest round. */
+html[data-layout="tv"] .member-detail .round-carousel {
+  grid-area: blocks;
+  margin-top: 8px;
+}
+.round-slides {
+  display: grid;
+}
+.round-slide {
+  grid-row: 1;
+  grid-column: 1;
+  border-left: 6px solid var(--red);
+  border-radius: 14px;
+  background: #121212;
+  padding: 22px 26px 24px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.5s ease, visibility 0s linear 0.5s;
+}
+.round-slide.on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 0.5s ease;
+}
+.round-count {
+  margin: 0 0 6px;
+  color: var(--dim);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.round-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.round-head h2 {
+  margin: 0 16px 0 0;
+  font-size: 32px;
+  line-height: 1.15;
+}
+.round-head .muted {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+}
+.round-slide ul {
+  margin: 14px 0 0;
+  padding-left: 26px;
+  font-size: 24px;
+  line-height: 1.45;
+}
+.round-reps {
+  margin: 10px 0 0;
+  font-size: 20px;
+}
+.round-dots {
+  display: flex;
+  justify-content: center;
+  margin-top: 14px;
+}
+.round-dots span {
+  width: 10px;
+  height: 10px;
+  margin: 0 5px;
+  border-radius: 50%;
+  background: var(--faint);
+  transition: background 0.3s ease;
+}
+.round-dots span.on {
+  background: #fff;
+}
+@media (prefers-reduced-motion: reduce) {
+  .round-slide,
+  .round-slide.on,
+  .round-dots span {
+    transition: none;
+  }
+}
+
 /* ---------- Every page on a TV ----------
    Pages are sized for a 1280 × 720 screen; on bigger TVs (most report
    1920 × 1080) the whole page is scaled up so it reads from across the
@@ -4028,10 +4110,6 @@ html[data-layout="tv"] .member-detail .member-blocks > li {
   html[data-layout="tv"] .solo {
     zoom: 0.6667;
   }
-  /* vh is scaled too, so a full screen is 100 / 1.5. */
-  html[data-layout="tv"] .landing {
-    min-height: 66.6vh;
-  }
 }
 @media (min-width: 2500px) {
   html[data-layout="tv"] body {
@@ -4040,9 +4118,6 @@ html[data-layout="tv"] .member-detail .member-blocks > li {
   html[data-layout="tv"] .tv,
   html[data-layout="tv"] .solo {
     zoom: 0.3333;
-  }
-  html[data-layout="tv"] .landing {
-    min-height: 33.3vh;
   }
 }
 /* Full-height pages would scroll once scaled: let them size to their content. */
@@ -4089,4 +4164,73 @@ html[data-layout="tv"] .drawer {
 }
 html[data-layout="tv"] .drawer::-webkit-scrollbar {
   display: none;
+}
+
+/* ---------- Safe edge on a TV ----------
+   TVs crop the outer edge of the picture (overscan), so every TV screen
+   keeps its content 20 screen pixels in from each edge. The black page
+   background still fills the screen.
+   --tv-edge is those 20 pixels in page pixels (pages are scaled up on big
+   TVs, see "Every page on a TV"); --tv-full is a full screen's height. */
+html[data-layout="tv"] {
+  --tv-full: 100vh;
+  --tv-edge: 20px;
+  padding: 20px;
+}
+/* Scaled pages (see "Every page on a TV"): vh and px grow too, so a full
+   screen is 100vh / 1.5 and the 20px edge is 20 / 1.5 page pixels. */
+@media (min-width: 1600px) {
+  html[data-layout="tv"] {
+    --tv-full: 66.667vh;
+    --tv-edge: 13.333px;
+  }
+}
+@media (min-width: 2500px) {
+  html[data-layout="tv"] {
+    --tv-full: 33.333vh;
+    --tv-edge: 6.667px;
+  }
+}
+/* Fixed and sticky parts ignore the page's padding: inset them too. */
+html[data-layout="tv"] .shell-top {
+  /* Sticks to the very top with its background over the edge band, so
+     scrolled content never shows above it. */
+  margin-top: calc(-1 * var(--tv-edge));
+  padding-top: calc(8px + var(--tv-edge));
+  background: #000;
+}
+html[data-layout="tv"] .drawer {
+  top: var(--tv-edge);
+  bottom: var(--tv-edge);
+  left: var(--tv-edge);
+  /* Closed, it moves past the edge band too. */
+  transform: translateX(calc(-100% - var(--tv-edge) - 2px));
+}
+html[data-layout="tv"] .drawer-open .drawer {
+  transform: none;
+}
+html[data-layout="tv"] .save-bar {
+  left: var(--tv-edge);
+  right: var(--tv-edge);
+  bottom: var(--tv-edge);
+}
+html[data-layout="tv"] .program-savebar {
+  bottom: var(--tv-edge);
+}
+html[data-layout="tv"] .sheet-backdrop {
+  padding: var(--tv-edge);
+}
+html[data-layout="tv"] .landing {
+  min-height: calc(var(--tv-full) - 2 * var(--tv-edge));
+}
+/* The timers are sized to the screen in screen pixels (they undo the page
+   scaling), so their edge is a plain 20px. */
+html[data-layout="tv"] .tv {
+  padding: 20px;
+}
+html[data-layout="tv"] .solo {
+  min-height: calc(100vh - 40px);
+}
+html[data-layout="tv"] .solo.solo-play {
+  height: calc(100vh - 40px);
 }
