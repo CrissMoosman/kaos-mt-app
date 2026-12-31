@@ -3592,11 +3592,9 @@ section[id] {
    <html data-layout="tv"> (set from the user agent, see lib/layout.ts).
    Everything fits one 16:9 screen with no scrolling: status, demo clip and
    up next on the left, the move and a big countdown on the right. Sizes are
-   in vh, and nothing here needs a newer browser than older LG TVs have. */
-html[data-layout="tv"] body {
-  overflow: hidden;
-}
-
+   in vh, and nothing here needs a newer browser than older LG TVs have.
+   The player fills the screen and clips itself, so the page around it keeps
+   normal scrolling (other pages on a TV need it). */
 html[data-layout="tv"] .solo.solo-play {
   height: 100vh;
   min-height: 0;

@@ -133,8 +133,9 @@ export function startSpatialNav(first: () => HTMLElement | null, skip: () => boo
     if (next) {
       next.focus({ preventScroll: true });
       next.scrollIntoView({ block: "nearest", inline: "nearest" });
-    } else if (dir === "up") {
-      window.scrollTo(0, 0);
+    } else if (dir === "up" || dir === "down") {
+      // Nothing more that way: scroll the page so long text can still be read.
+      window.scrollBy(0, (dir === "down" ? 1 : -1) * Math.round(window.innerHeight * 0.6));
     }
   };
   window.addEventListener("keydown", onKey);
