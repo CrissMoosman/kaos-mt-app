@@ -3469,6 +3469,50 @@ section[id] {
   color: #000;
 }
 
+/* Staff: the tick is its own button (mark done or not done), the rest opens the workout. */
+.my-day-workout.is-markable {
+  cursor: default;
+  padding: 0 0 0 4px;
+  gap: 0;
+}
+.my-day-workout.is-markable .my-day-check {
+  box-sizing: content-box;
+  padding: 0;
+  margin: 10px 4px 10px 8px;
+  color: inherit;
+  font-family: inherit;
+  background: none;
+  cursor: pointer;
+  outline-offset: 4px;
+}
+.my-day-workout.is-markable.is-done .my-day-check {
+  background: #2fbf71;
+  color: #000;
+}
+.my-day-workout.is-markable .my-day-check:hover:not(:disabled) {
+  border-color: #2fbf71;
+}
+.my-day-workout.is-markable .my-day-check:disabled {
+  cursor: default;
+}
+.my-day-workout.is-markable.is-busy .my-day-check {
+  opacity: 0.5;
+}
+.my-day-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 10px 12px 10px 6px;
+  cursor: pointer;
+}
+
 .my-day-name {
   flex: 1;
   min-width: 0;

@@ -259,3 +259,52 @@ export function doneDays(p: { starts_on: string; ends_on: string; days: { day: n
   }
   return done;
 }
+
+// ---------------------------------------------------------------------------
+// Staff ticking program days off by hand
+// ---------------------------------------------------------------------------
+
+/**
+ * When a workout ticked off by hand counts as done: midday on that day (well
+ * inside the gym's date in any US time zone), or now if midday hasn't come
+ * yet. It counts as one full run of the workout.
+ */
+export function manualCompletionTimes(day: string, totalMs: number, now = new Date()): { startedAt: string; finishedAt: string; activeMs: number } {
+  const noon = new Date(`${day}T12:00:00`);
+  const finished = noon.getTime() > now.getTime() ? now : noon;
+  const activeMs = Math.max(0, Math.round(totalMs));
+  return {
+    startedAt: new Date(finished.getTime() - activeMs).toISOString(),
+    finishedAt: finished.toISOString(),
+    activeMs,
+  };
+}
+
+/** Records a program workout as done on `day`, for someone who trained without the app. */
+export async function markDayDone(db: SupabaseClient, version: Pick<VersionRow, "id" | "total_ms">, day: string): Promise<void> {
+  const t = manualCompletionTimes(day, version.total_ms);
+  const { error } = await db.rpc("record_completion", {
+    p_client_id: crypto.randomUUID(),
+    p_version_id: version.id,
+    p_started_at: t.startedAt,
+    p_finished_at: t.finishedAt,
+    p_active_ms: t.activeMs,
+    p_completed: true,
+    p_no_kettlebell: false,
+  });
+  if (error) throw error;
+}
+
+/** Takes back the caller's finished runs of a workout on `day` (their own history only). */
+export async function unmarkDayDone(db: SupabaseClient, workoutId: string, day: string): Promise<void> {
+  const from = new Date(`${day}T00:00:00`).toISOString();
+  const to = new Date(`${addDays(day, 1)}T00:00:00`).toISOString();
+  const { error } = await db
+    .from("workout_completions")
+    .delete()
+    .eq("workout_id", workoutId)
+    .eq("completed", true)
+    .gte("finished_at", from)
+    .lt("finished_at", to);
+  if (error) throw error;
+}

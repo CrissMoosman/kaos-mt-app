@@ -22,8 +22,8 @@ import { flushOutbox, readOutbox, summarizeHistory, type CompletionRow } from "@
 import { clearPlay, readPlay, savePlay, type SoloPlay } from "@/lib/solo";
 import { newSession } from "@kaos/engine";
 import { AppShell } from "@/components/nav/AppShell";
-import { MyProgramView, todaysProgramWorkouts } from "@/components/member/MyProgram";
-import { myPrograms, type MyPrograms } from "@/lib/programs";
+import { MyProgramView, todaysProgramWorkouts, type MarkDay } from "@/components/member/MyProgram";
+import { markDayDone, myPrograms, unmarkDayDone, type MyPrograms } from "@/lib/programs";
 import { Logo } from "@/components/brand/Logo";
 import { currentLayout } from "@/lib/layout";
 import { RoundCarousel } from "@/components/member/RoundCarousel";
@@ -229,6 +229,20 @@ export default function MemberApp() {
   for (const v of library ?? []) versions.set(v.id, v);
   const opened = view.kind === "workout" ? versions.get(view.id) : undefined;
 
+  // Staff can tick program days off by hand (or take a tick back).
+  const markDay: MarkDay = async (v, date, done) => {
+    if (done) await markDayDone(db!, v, date);
+    else await unmarkDayDone(db!, v.workout_id, date);
+    setPrograms((p) =>
+      p && {
+        ...p,
+        completions: done
+          ? [...p.completions, { workout_id: v.workout_id, on: date }]
+          : p.completions.filter((c) => !(c.workout_id === v.workout_id && c.on === date)),
+      },
+    );
+  };
+
   return (
     <AppShell active={navHref(view)} onNavigate={onNavigate} className="page member">
       {error && <p className="error">{error}</p>}
@@ -237,7 +251,13 @@ export default function MemberApp() {
       ) : view.kind === "history" ? (
         <HistoryView db={db!} />
       ) : view.kind === "program" ? (
-        <MyProgramView data={programs} failed={programsFailed} versions={versions} onOpen={(id) => go({ kind: "workout", id })} />
+        <MyProgramView
+          data={programs}
+          failed={programsFailed}
+          versions={versions}
+          onOpen={(id) => go({ kind: "workout", id })}
+          onMark={status.access === "staff" ? markDay : undefined}
+        />
       ) : opened ? (
         <WorkoutDetail db={db!} version={opened} onBack={() => window.history.back()} />
       ) : (

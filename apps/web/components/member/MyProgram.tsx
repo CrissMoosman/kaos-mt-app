@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { VersionRow } from "@/lib/db";
 import { addDays } from "@/lib/library";
 import {
@@ -24,15 +25,21 @@ export function todaysProgramWorkouts(data: MyPrograms | null): { program: MyPro
   return out;
 }
 
+/** Ticks a program day off (done = true) or takes the tick back. */
+export type MarkDay = (version: VersionRow, date: string, done: boolean) => Promise<void>;
+
 /**
  * The member's training programs: this week first, every day with its
- * workout (tap to open) or note, and a tick for each one done.
+ * workout (tap to open) or note, and a tick for each one done. With
+ * `onMark` (staff), the tick on today's and past workouts can be tapped to
+ * mark one done, or not done, by hand.
  */
 export function MyProgramView(props: {
   data: MyPrograms | null;
   failed: boolean;
   versions: Map<string, VersionRow>;
   onOpen: (versionId: string) => void;
+  onMark?: MarkDay;
 }) {
   const { data } = props;
   return (
@@ -50,7 +57,7 @@ export function MyProgramView(props: {
         </div>
       )}
       {data?.programs.map((p) => (
-        <ProgramCard key={p.id} program={p} data={data} versions={props.versions} onOpen={props.onOpen} />
+        <ProgramCard key={p.id} program={p} data={data} versions={props.versions} onOpen={props.onOpen} onMark={props.onMark} />
       ))}
     </>
   );
@@ -61,6 +68,7 @@ function ProgramCard(props: {
   data: MyPrograms;
   versions: Map<string, VersionRow>;
   onOpen: (versionId: string) => void;
+  onMark?: MarkDay;
 }) {
   const { program: p, data } = props;
   const status = programStatus(p, data.today);
@@ -130,7 +138,17 @@ function ProgramCard(props: {
                       {entries.length === 0 && <span className="muted small">Rest day</span>}
                       {entries.map((d) =>
                         d.workout_id ? (
-                          <DayWorkout key={`${d.day}-w`} day={d} done={done.has(d.day)} versions={props.versions} onOpen={props.onOpen} />
+                          <DayWorkout
+                            key={`${d.day}-w`}
+                            day={d}
+                            date={date}
+                            done={done.has(d.day)}
+                            // A tick can be taken back only where a run was saved on that day.
+                            doneHere={data.completions.some((c) => c.workout_id === d.workout_id && c.on === date)}
+                            versions={props.versions}
+                            onOpen={props.onOpen}
+                            onMark={date <= data.today ? props.onMark : undefined}
+                          />
                         ) : null,
                       )}
                       {entries.map((d) => d.note && <p key={`${d.day}-n`} className="my-day-note">{d.note}</p>)}
@@ -146,7 +164,17 @@ function ProgramCard(props: {
   );
 }
 
-function DayWorkout(props: { day: MyProgramDay; done: boolean; versions: Map<string, VersionRow>; onOpen: (versionId: string) => void }) {
+function DayWorkout(props: {
+  day: MyProgramDay;
+  date: string;
+  done: boolean;
+  doneHere: boolean;
+  versions: Map<string, VersionRow>;
+  onOpen: (versionId: string) => void;
+  onMark?: MarkDay;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const v = props.day.version_id ? props.versions.get(props.day.version_id) : undefined;
   if (!v) {
     return (
@@ -156,18 +184,66 @@ function DayWorkout(props: { day: MyProgramDay; done: boolean; versions: Map<str
       </span>
     );
   }
-  return (
-    <button className={`my-day-workout${props.done ? " is-done" : ""}`} onClick={() => props.onOpen(v.id)}>
-      <span className="my-day-check" aria-label={props.done ? "Done" : "Not done yet"}>
-        {props.done ? "✓" : ""}
-      </span>
+  const name = (
+    <>
       <span className="my-day-name">
         <strong>{v.data.name}</strong>
         <span className="muted small">{Math.round(v.total_ms / 60000)} min</span>
+        {error && <span className="error small">{error}</span>}
       </span>
       <span className="my-day-go" aria-hidden>
         ›
       </span>
-    </button>
+    </>
+  );
+  if (!props.onMark) {
+    return (
+      <button className={`my-day-workout${props.done ? " is-done" : ""}`} onClick={() => props.onOpen(v.id)}>
+        <span className="my-day-check" aria-label={props.done ? "Done" : "Not done yet"}>
+          {props.done ? "✓" : ""}
+        </span>
+        {name}
+      </button>
+    );
+  }
+
+  const onMark = props.onMark;
+  // Done by a run saved on another day: that run has to be removed from History instead.
+  const locked = props.done && !props.doneHere;
+  const toggle = async () => {
+    if (busy || locked) return;
+    if (props.done && !window.confirm(`Mark ${v.data.name} as not done? This removes it from your History.`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onMark(v, props.date, !props.done);
+    } catch {
+      setError("Couldn’t save that. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className={`my-day-workout is-markable${props.done ? " is-done" : ""}${busy ? " is-busy" : ""}`}>
+      <button
+        className="my-day-check"
+        onClick={() => void toggle()}
+        disabled={busy || locked}
+        aria-pressed={props.done}
+        aria-label={props.done ? `${v.data.name}: done. Mark as not done` : `Mark ${v.data.name} done`}
+        title={
+          locked
+            ? "Done on another day: remove that run from History to clear this"
+            : props.done
+              ? "Mark as not done"
+              : "Mark as done"
+        }
+      >
+        {props.done ? "✓" : ""}
+      </button>
+      <button className="my-day-open" onClick={() => props.onOpen(v.id)}>
+        {name}
+      </button>
+    </div>
   );
 }
