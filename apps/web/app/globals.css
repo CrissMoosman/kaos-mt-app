@@ -2167,9 +2167,11 @@ li.dragging .ex-row {
   justify-content: center;
 }
 
+/* --ring-fit is set on a phone when a long title or move name would push the
+   timer past the bottom of the screen (useRingFit in SoloPlayer.tsx). */
 .solo-ring {
   position: relative;
-  width: min(100%, 320px, 42dvh);
+  width: min(100%, 320px, 42dvh, var(--ring-fit, 320px));
   aspect-ratio: 1;
   margin-top: 14px;
   container-type: inline-size;
@@ -2356,6 +2358,39 @@ li.dragging .ex-row {
   display: flex;
   justify-content: space-between;
   margin-top: 12px;
+}
+
+/* Short phones (iPhone SE, small Androids): tighter cards and buttons, so
+   the clock ring keeps more of the screen. */
+@media (max-height: 740px) {
+  html:not([data-layout="tv"]) .solo-play {
+    padding-top: 10px;
+  }
+  html:not([data-layout="tv"]) .solo-play .solo-stage {
+    gap: 8px;
+  }
+  html:not([data-layout="tv"]) .solo-play .solo-now {
+    padding: 12px 14px 14px;
+  }
+  html:not([data-layout="tv"]) .solo-play .solo-ring {
+    margin-top: 8px;
+  }
+  html:not([data-layout="tv"]) .solo-play .solo-next {
+    min-height: 0;
+    padding: 12px 18px;
+  }
+  html:not([data-layout="tv"]) .solo-play .solo-next-name {
+    font-size: 24px;
+  }
+  html:not([data-layout="tv"]) .solo-play .solo-controls {
+    padding-top: 10px;
+  }
+  html:not([data-layout="tv"]) .solo-play .solo-btn {
+    min-height: 58px;
+  }
+  html:not([data-layout="tv"]) .solo-play .solo-secondary {
+    margin-top: 8px;
+  }
 }
 
 .upload-label {

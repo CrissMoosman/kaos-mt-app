@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   apply,
   compile,
@@ -72,6 +72,7 @@ export function SoloPlayer(props: SoloPlayerProps) {
   // Which layout the head script chose; read after mount, like the voice setting.
   const [tv, setTv] = useState(false);
   useEffect(() => setTv(currentLayout() === "tv"), []);
+  useRingFit(!tv);
 
   useWakeLock(session.status === "running" || session.status === "paused");
 
@@ -374,4 +375,38 @@ function exerciseOf(workout: Workout, seg: Segment) {
 function nextWork(segments: Segment[], from: Segment): Segment | null {
   for (let i = from.index + 1; i < segments.length; i++) if (segments[i]!.kind === "work") return segments[i]!;
   return null;
+}
+
+/** The smallest the phone's clock ring gets, in pixels. */
+const MIN_RING_PX = 130;
+
+/**
+ * On a phone, shrinks the clock ring just enough that the whole timer fits on
+ * the screen when a long workout title or move name takes extra lines. It
+ * measures again only when the title, the move or the screen size changes.
+ */
+function useRingFit(enabled: boolean) {
+  const last = useRef("");
+  useLayoutEffect(() => {
+    const main = document.querySelector<HTMLElement>(".solo-play");
+    const ring = main?.querySelector<HTMLElement>(".solo-ring");
+    if (!enabled || !main || !ring) return;
+    const text = (sel: string) => main.querySelector(sel)?.textContent ?? "";
+    const key = [text(".solo-title"), text(".solo-label"), text(".solo-meaning"), window.innerWidth, window.innerHeight].join("|");
+    if (key === last.current) return;
+    last.current = key;
+    main.style.removeProperty("--ring-fit");
+    const over = document.documentElement.scrollHeight - window.innerHeight;
+    if (over <= 0) return;
+    const natural = ring.getBoundingClientRect().width;
+    main.style.setProperty("--ring-fit", `${Math.max(MIN_RING_PX, Math.floor(natural - over))}px`);
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    const onResize = () => {
+      last.current = "";
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [enabled]);
 }
